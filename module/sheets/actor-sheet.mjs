@@ -101,10 +101,10 @@ export class LoreAndLegacyActorSheet extends ActorSheet {
 
       // --- LES ARMES CLASSIQUES ---
       if (item.type === "arme") {
-        itemData.typeArmeLabel = item.system.typeArme === "distance" ? "Distance" : "Mêlée";
+        itemData.typeArmeLabel = item.system.typeArme === "distance" ? "Distance" : item.system.typeArme === "jet" ? "Jet" : "Mêlée";
         
         // Calcul du libellé de portée pour le tableau
-        if (item.system.typeArme === "distance") {
+        if (item.system.typeArme === "distance" || item.system.typeArme === "jet") {
           itemData.porteeAffichee = item.system.portee || "0";
         } else {
           itemData.porteeAffichee = "Mêlée";
@@ -321,6 +321,7 @@ export class LoreAndLegacyActorSheet extends ActorSheet {
     html.find('.defense-toggle').change(this._onToggleDefenseTotale.bind(this));
     html.find('.attribut-roll').click(this._onRollAttribut.bind(this));
     html.find('.invocation-roll').click(this._onRollInvocation.bind(this));
+    html.find('.roll-carline').click(this._onRollCarline.bind(this));
     
     html.find('.item-reload').click(async ev => {
       ev.preventDefault();
@@ -544,6 +545,43 @@ export class LoreAndLegacyActorSheet extends ActorSheet {
         default: "repos"
       }).render(true);
     });
+  }
+
+  async _onRollCarline(event) {
+    event.preventDefault();
+    new Dialog({
+      title: "Jet de Résistance au Poison (Carline)",
+      content: `
+        <form autocomplete="off">
+          <div style="display: flex; flex-direction: column; gap: 8px;">
+            <label style="display: flex; align-items: center; gap: 8px;">
+              <b>Difficulté :</b>
+              <input type="number" name="difficulte" value="12" min="1" style="width: 50px; text-align: center;">
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" name="fortune"/> Dé de Fortune (+1D6)
+            </label>
+            <label style="display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" name="adversite"/> Dé d'Adversité (-1D6)
+            </label>
+          </div>
+        </form>
+      `,
+      buttons: {
+        roll: {
+          icon: '<i class="fas fa-biohazard"></i>',
+          label: "Lancer",
+          callback: async html => {
+            const diff = Number(html.find('[name="difficulte"]').val()) || 12;
+            const fortune = html.find('[name="fortune"]').prop('checked');
+            const adversite = html.find('[name="adversite"]').prop('checked');
+            await this.actor.rollCarline(diff, { fortune, adversite });
+          }
+        },
+        cancel: { icon: '<i class="fas fa-times"></i>', label: "Annuler" }
+      },
+      default: "roll"
+    }).render(true);
   }
 
   async _onRollInvocation(event) {

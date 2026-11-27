@@ -118,6 +118,20 @@ Hooks.on("updateActor", async (actor, changed, options, userId) => {
       await actor.update(updates);
     }
   }
+
+  if (expanded.system?.status?.poisons !== undefined) {
+    const isPoisoned = Object.values(actor.system.status.poisons).some(v => v === true);
+    if (actor.statuses.has("poison") !== isPoisoned) {
+      await actor.toggleStatusEffect("poison", { active: isPoisoned });
+    }
+  }
+
+  if (expanded.system?.status?.maladies !== undefined) {
+    const isDiseased = Object.values(actor.system.status.maladies).some(v => v === true);
+    if (actor.statuses.has("disease") !== isDiseased) {
+      await actor.toggleStatusEffect("disease", { active: isDiseased });
+    }
+  }
 });
 
 Hooks.on("createActiveEffect", async (effect, options, userId) => {
@@ -288,7 +302,8 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
     btn.addEventListener("click", async event => {
       event.preventDefault();
       const button = event.currentTarget;
-      const targetActor = (await fromUuid(button.dataset.targetUuid))?.actor;
+      const doc = await fromUuid(button.dataset.targetUuid);
+      const targetActor = doc instanceof Actor ? doc : doc?.actor;
       if (!targetActor) return;
 
       const damage = Number(button.dataset.damage) || 0;

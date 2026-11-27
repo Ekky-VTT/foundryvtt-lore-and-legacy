@@ -218,6 +218,14 @@ export class LoreAndLegacyActor extends Actor {
     }
     
     const etats = systemData.status?.etats || {};
+    const poisons = systemData.status?.poisons || {};
+    const maladies = systemData.status?.maladies || {};
+    
+    // Etats imposés par le Poison
+    if (poisons.cirage) etats.inconscient = true;
+    if (poisons.encrouteur) etats.immobilise = true;
+    if (poisons.pointmort) etats.paralyse = true;
+
     const isImmobilise = etats.immobilise === true;
 
     for (let key in attr) {
@@ -235,6 +243,31 @@ export class LoreAndLegacyActor extends Actor {
       if (isImmobilise) {
         attr[key].forceAdversite = true;
         attr[key].forceAdversiteSources.push("Immobilisé");
+      }
+
+      // --- APPLICATION ADVERSITÉ MALADIES ET POISONS ---
+      if (key === "robustesse") {
+        if (poisons.barbouille) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Barbouille)"); }
+        if (maladies.drouille) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Malade (Drouille)"); }
+      }
+      if (key === "discernement") {
+        if (poisons.betassou) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Bétassou)"); }
+        if (maladies.arguche) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Malade (Arguche)"); }
+        if (maladies.pochetee) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Malade (Pochetée)"); }
+      }
+      if (key === "vigueur") {
+        if (poisons.flandbras) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Fland’bras)"); }
+        if (maladies.gringale) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Malade (Gringale)"); }
+      }
+      if (key === "caractere" && poisons.jobardeur) {
+        attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Jobardeur)");
+      }
+      if (key === "prestance" && poisons.mochard) {
+        attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Mochard)");
+      }
+      if (key === "maitrise") {
+        if (poisons.tremblante) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Empoisonné (Tremblante)"); }
+        if (maladies.drelingue) { attr[key].forceAdversite = true; attr[key].forceAdversiteSources.push("Malade (Drelingue)"); }
       }
 
       attr[key].forceAdversiteSourceLabel = attr[key].forceAdversiteSources.join(", ");
@@ -345,6 +378,14 @@ export class LoreAndLegacyActor extends Actor {
         sec.resPhys.value *= 2;
       }
 
+      // --- EFFETS SUR RÉSISTANCES (MALADIES) ---
+      if (maladies.detosse) {
+        sec.resMag.value = Math.ceil(sec.resMag.value / 2);
+      }
+      if (maladies.rouscaille) {
+        sec.resPhys.value = Math.ceil(sec.resPhys.value / 2);
+      }
+
       // --- CALCUL DU BAGAGE ---
       sec.bagage = sec.bagage || {};
       sec.bagage.max = Math.min(18, 9 + bonusOptimisation + bonusBagageTraits);
@@ -403,13 +444,13 @@ export class LoreAndLegacyActor extends Actor {
 
       const armesEquipees = this.items.filter(i => {
         if (!i.system.equipe) return false;
-        if (isDistance && ((i.type === "arme" && i.system.typeArme === "distance") || i.system.sousType === "armeTir")) return true;
-        if (isMelee && ((i.type === "arme" && i.system.typeArme === "melee") || (i.type === "arcanotech" && i.system.sousType === "armeMelee"))) return true;
+        if (isDistance && ((i.type === "arme" && (i.system.typeArme === "distance" || i.system.typeArme === "jet")) || i.system.sousType === "armeTir")) return true;
+        if (isMelee && ((i.type === "arme" && (i.system.typeArme === "melee" || i.system.typeArme === "jet")) || (i.type === "arcanotech" && i.system.sousType === "armeMelee"))) return true;
         return false;
       });
 
       if (armesEquipees.length > 0) {
-        return this.rollArme(armesEquipees[0].id);
+        return this.rollArme(armesEquipees[0].id, { isDistance: isDistance });
       }
     }
 
@@ -598,13 +639,13 @@ export class LoreAndLegacyActor extends Actor {
     roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
   }
 
-async rollArme(itemId) {
+  async rollArme(itemId, options = {}) {
     const arme = this.items.get(itemId);
     if (!arme || !arme.system.equipe) return;
 
     let isRafale = false;
     let isLonguePortee = false;
-    const isDistance = arme.type === "arme" ? arme.system.typeArme === "distance" : arme.system.sousType === "armeTir";
+    const isDistance = options.isDistance !== undefined ? options.isDistance : (arme.type === "arme" ? (arme.system.typeArme === "distance" || arme.system.typeArme === "jet") : arme.system.sousType === "armeTir");
 
     // --- 1. GESTION DE LA PORTÉE ET DES MUNITIONS ---
     if (isDistance) {
@@ -670,7 +711,8 @@ async rollArme(itemId) {
 
     // --- 2. PRÉPARATION DES STATISTIQUES ---
     const isArcanotech = arme.type === "arcanotech";
-    const skillName = isArcanotech ? "arcanotech" : arme.system.typeArme === "distance" ? "combat à distance" : "combat rapproché";
+    // Si c'est une arme de jet utilisée au contact, skillName sera 'combat rapproché', sinon 'combat à distance'
+    const skillName = isArcanotech ? "arcanotech" : (isDistance ? "combat à distance" : "combat rapproché");
     const competence = this.items.find(item => item.type === "capacite" && item.name.toLowerCase().includes(skillName));
     
     const attributKey = competence?.system.attributLie || (isArcanotech ? "discernement" : "maitrise");
@@ -932,6 +974,84 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
 
     await roll.evaluate();
     roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
+  }
+
+  async rollCarline(difficulte, options = {}) {
+    const attributKey = "robustesse";
+    const attribut = this.system.attributs[attributKey] || { total: 0, finalFortune: false, finalAdversite: false };
+    
+    const competence = this.items.find(item => item.type === "capacite" && item.name.toLowerCase().includes("immunité"));
+    const score = competence ? Number(competence.system.valeur || 0) : 0;
+    const usesAttribute = !competence || score <= 0;
+    const baseScore = usesAttribute ? Number(attribut.total || 0) : score;
+    const die = usesAttribute ? "d6" : "d10";
+
+    let isFortune = (competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune) || options.fortune;
+    let isAdversite = (competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite) || options.adversite;
+
+    let formula = `1${die} + ${baseScore}`;
+    if (isFortune) formula += ` + 1${die}[fortune]`;
+    if (isAdversite) formula = `1${die} + max(0, ${baseScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
+
+    const roll = await new Roll(formula, this.getRollData()).evaluate();
+    for (const term of roll.terms || roll.dice) {
+      if (term.flavor === "fortune") term.options.colorset = "fortune";
+      else if (term.flavor === "adversite") term.options.colorset = "adversite";
+    }
+
+    const result = this._getDegreeOfSuccess(roll, difficulte, die);
+    let damagesHtml = "";
+    let baseDmgFormula = "1d8";
+    let degatsTotal = 0;
+    
+    const dmgRoll = await new Roll(baseDmgFormula).evaluate();
+    const dmgBrut = dmgRoll.total;
+    
+    let effectColor = "#2b7a4b";
+    
+    if (result.degree === "spectacular" || result.degree === "major" || result.degree === "standard") {
+        damagesHtml = "Résistance réussie ! Aucun dégât.";
+    } else if (result.degree === "partial") {
+        let div1 = Math.ceil(dmgBrut / 2);
+        degatsTotal = Math.ceil(div1 / 2);
+        damagesHtml = `Résistance Partielle ! Dégâts : <b>${degatsTotal}</b>`;
+        effectColor = "#b36224";
+    } else if (result.degree === "failure") {
+        degatsTotal = Math.ceil(dmgBrut / 2);
+        damagesHtml = `Échec de la Résistance ! Dégâts : <b>${degatsTotal}</b>`;
+        effectColor = "#b32424";
+    } else if (result.degree === "disastrous") {
+        degatsTotal = dmgBrut;
+        damagesHtml = `Échec Désastreux ! Dégâts Max : <b>${degatsTotal}</b>`;
+        effectColor = "#800000";
+    }
+
+    if (degatsTotal > 0) {
+        damagesHtml += `<button type="button" class="lnl-apply-damage" data-target-uuid="${this.uuid}" data-damage="${degatsTotal}" style="margin-top: 8px; background: rgba(0,0,0,0.3); color: white; border: 1px solid rgba(255,255,255,0.5); padding: 5px; border-radius: 3px; cursor: pointer; width: 100%; transition: 0.2s;"><i class="fas fa-heart-broken"></i> Appliquer aux PV</button>`;
+    }
+
+    let diceHtml = await roll.render();
+    
+    const htmlContent = `
+      <div class="lore-and-legacy chat-card">
+        <header class="card-header flexrow">
+          <h3 style="color:black; font-size:13px; font-weight:normal; margin:0; text-transform:uppercase;">Résistance au Poison (Carline)</h3>
+        </header>
+        <div class="card-content" style="margin-bottom: 5px;">
+          <p style="margin:2px 0;"><b>${competence ? "Capacité" : "Attribut"} :</b> ${competence ? "Immunité" : "Robustesse"} contre DD <b>${difficulte}</b></p>
+        </div>
+        ${diceHtml}
+        <div class="card-result" style="background: ${effectColor}; color: white; padding: 5px; text-align: center; border-radius: 3px; margin-top: 5px;">
+          ${damagesHtml}
+        </div>
+      </div>
+    `;
+
+    ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor: this }),
+      content: htmlContent,
+      rolls: [roll, dmgRoll]
+    });
   }
 
   async rollSortilege(itemId) {
