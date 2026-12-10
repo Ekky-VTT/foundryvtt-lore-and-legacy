@@ -1,0 +1,686 @@
+<div class="cc-root">
+  <!-- BARRE DE PROGRESSION DES ÉTAPES -->
+  <nav class="cc-stepper">
+    {{#each steps as |st|}}
+    <button type="button"
+      class="cc-step-pill {{#if st.active}}is-active{{/if}} {{#if st.done}}is-done{{/if}} {{#if st.disabled}}is-disabled{{/if}}"
+      data-step="{{st.num}}" {{#if st.disabled}}disabled title="Activez Sorcellerie ou Spiritisme pour accéder à cette étape"{{/if}}>
+      <span class="cc-step-num">{{st.num}}</span>
+      <span class="cc-step-label">{{st.label}}</span>
+    </button>
+    {{/each}}
+  </nav>
+
+  <!-- CORPS PRINCIPAL : ZONE D'ÉTAPE (GAUCHE) + SYNTHÈSE EN DIRECT (DROITE) -->
+  <div class="cc-workspace">
+
+    <!-- COLONNE GAUCHE : CONTENU DE L'ÉTAPE COURANTE -->
+    <div class="cc-main-scroll">
+
+      {{#if currentStepIssues.length}}
+      <div class="cc-alert-box">
+        <i class="fas fa-exclamation-circle"></i>
+        <div>
+          {{#each currentStepIssues as |msg|}}
+          <div>{{msg}}</div>
+          {{/each}}
+        </div>
+      </div>
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 1 : IDENTITÉ, PEUPLE & CULTURE                      -->
+      <!-- ========================================================= -->
+      {{#if stepIs1}}
+      <section class="cc-section">
+        <h2 class="cc-title">1. Identité du Franc-Lancier</h2>
+        <div class="cc-identity-grid">
+          <div class="cc-avatar-wrap">
+            <img src="{{state.img}}" class="cc-avatar-preview cc-pick-img" title="Cliquez pour choisir un portrait" />
+            <button type="button" class="cc-btn-small cc-pick-img"><i class="fas fa-image"></i> Portrait</button>
+          </div>
+          <div class="cc-identity-fields">
+            <label class="cc-field-label">Nom du personnage</label>
+            <input type="text" class="cc-input cc-input-name" value="{{state.name}}" placeholder="Ex : Samsam Yontin" />
+            <label class="cc-field-label" style="margin-top: 8px;">Concept / Origine (optionnel)</label>
+            <input type="text" class="cc-input cc-input-concept" value="{{state.concept}}" placeholder="Ex : Éclaireur agamide à la recherche de reliques..." />
+          </div>
+        </div>
+      </section>
+
+      <section class="cc-section">
+        <h2 class="cc-title">2. Choix du Peuple</h2>
+        <div class="cc-peuples-grid">
+          {{#each peuples as |p|}}
+          <div class="cc-card cc-peuple-card {{#if p.selected}}is-selected{{/if}}" data-peuple-id="{{p.id}}">
+            <div class="cc-peuple-head">
+              <img src="{{p.img}}" class="cc-card-icon" />
+              <div style="flex: 1; min-width: 0;">
+                <div class="cc-card-title">
+                  {{p.name}}
+                  {{#unless p.unlocked}}
+                  <span class="cc-badge-warn" title="Désactivé pour les joueurs dans les options du système">MJ</span>
+                  {{/unless}}
+                </div>
+                {{#if p.isLogidroide}}
+                <div class="cc-card-sub">Peuple mécanique (Armature / Composants)</div>
+                {{else}}
+                <div class="cc-card-sub">
+                  CAR {{p.system.bonusCaractere}} • DIS {{p.system.bonusDiscernement}} • MAÎ {{p.system.bonusMaitrise}} • PRE {{p.system.bonusPrestance}} • ROB {{p.system.bonusRobustesse}} • VIG {{p.system.bonusVigueur}} • FOR {{p.system.bonusFortune}}
+                </div>
+                {{/if}}
+              </div>
+            </div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+
+      {{#if peupleCultures.length}}
+      <section class="cc-section">
+        <h2 class="cc-title">3. {{#if hasMultipleCultures}}Choix de la Culture{{else}}Traits d'origine{{/if}}</h2>
+        <div class="cc-cultures-list">
+          {{#each peupleCultures as |c|}}
+          <div class="cc-card cc-culture-card {{#if c.selected}}is-selected{{/if}}" data-culture-index="{{c.index}}">
+            <div class="cc-culture-head">
+              <strong class="cc-card-title">{{c.nom}}</strong>
+              {{#if c.parDefaut}}<span class="cc-badge-gold">Par défaut</span>{{/if}}
+            </div>
+            {{#if c.description}}
+            <p class="cc-culture-desc">{{c.description}}</p>
+            {{/if}}
+            <div class="cc-culture-traits">
+              <span><b>Traits culturels :</b> {{c.traitsCulturelsText}}</span>
+              <span><b>Langues :</b> {{c.traitsLinguistiquesText}}</span>
+            </div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 2 : ATTRIBUTS (CLASSIQUE) OU ARMATURE/FONCTION      -->
+      <!-- ========================================================= -->
+      {{#if stepIs2}}
+      {{#if summary.isLogidroide}}
+      <section class="cc-section">
+        <h2 class="cc-title">Armature du Logidroïde <span>(définit tous les Attributs de départ)</span></h2>
+        <div class="cc-grid-3">
+          {{#each armaturesList as |arm|}}
+          <div class="cc-card cc-armature-card {{#if arm.selected}}is-selected{{/if}}" data-armature="{{arm.key}}">
+            <div class="cc-card-title">{{arm.label}}</div>
+            <div class="cc-card-sub" style="font-style: italic;">{{arm.subtitle}}</div>
+            <div class="cc-card-meta">{{arm.statsText}}</div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+
+      <section class="cc-section">
+        <h2 class="cc-title">Fonction du Logidroïde <span>(définit les 4 Capacités de départ)</span></h2>
+        <div class="cc-grid-3">
+          {{#each fonctionsList as |fn|}}
+          <div class="cc-card cc-fonction-card {{#if fn.selected}}is-selected{{/if}}" data-fonction="{{fn.key}}">
+            <div class="cc-card-title">{{fn.label}}</div>
+            <div class="cc-card-meta">{{fn.capasText}}</div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{else}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Répartition des Attributs <span>(plafond de {{summary.budget.attributMax}} à la création)</span></h2>
+          <span class="cc-counter {{#if (eq summary.attrRemaining 0)}}is-ok{{/if}}">
+            Points restants : <b>{{summary.attrRemaining}}</b> / {{summary.budget.attributPoints}}
+          </span>
+        </div>
+
+        <div class="cc-attr-table">
+          {{#each attributsList as |at|}}
+          <div class="cc-attr-row {{#if at.isFortune}}is-fortune{{/if}}">
+            <div class="cc-attr-info">
+              <strong>{{at.label}}</strong>
+              <span class="cc-attr-hint">{{at.hint}}</span>
+            </div>
+            <div class="cc-attr-base">Base : <b>{{at.base}}</b></div>
+            <div class="cc-attr-controls">
+              {{#unless at.isFortune}}
+              <button type="button" class="cc-step-btn cc-attr-dec" data-attr="{{at.key}}" {{#unless at.canDec}}disabled{{/unless}}>−</button>
+              <span class="cc-attr-inv">+{{at.invested}}</span>
+              <button type="button" class="cc-step-btn cc-attr-inc" data-attr="{{at.key}}" {{#unless at.canInc}}disabled{{/unless}}>+</button>
+              {{else}}
+              <span class="cc-attr-hint">Non investissable</span>
+              {{/unless}}
+            </div>
+            <div class="cc-attr-total">Total : <b>{{at.total}}</b></div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 3 : TRAITS                                          -->
+      <!-- ========================================================= -->
+      {{#if stepIs3}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Traits du Personnage</h2>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="cc-counter {{#if summary.traitMinMet}}is-ok{{else}}is-warn{{/if}}">
+              Restants : <b>{{summary.traitRemaining}}</b> / {{summary.budget.traitPoints}} pts
+              {{#unless summary.isLogidroide}}(min {{summary.budget.traitMinSpend}} dépensés){{/unless}}
+            </span>
+            {{#if summary.bonusTaelsFromTraits}}
+            <span class="cc-badge-gold">+{{summary.bonusTaelsFromTraits}} taels</span>
+            {{/if}}
+          </div>
+        </div>
+
+        <!-- Traits d'origine verrouillés -->
+        <div class="cc-origin-bar">
+          <b>Origine ({{summary.peuple.name}}) :</b>
+          {{#each summary.originTraits.cultural as |ot|}}
+          <span class="cc-pill-gold" title="{{ot.description}}">{{ot.name}}</span>
+          {{/each}}
+          {{#each summary.originTraits.linguistic as |lt|}}
+          <span class="cc-pill-lang" title="{{lt.description}}">{{lt.name}}</span>
+          {{/each}}
+        </div>
+
+        <!-- Traits sélectionnés -->
+        <div class="cc-selected-bar">
+          <b>Traits choisis ({{state.selectedTraits.length}}) :</b>
+          {{#each state.selectedTraits as |tr idx|}}
+          <span class="cc-pill-selected">
+            {{tr.customName}} <small>({{tr.cout}} pt)</small>
+            <a class="cc-trait-remove" data-index="{{idx}}" title="Retirer"><i class="fas fa-times"></i></a>
+          </span>
+          {{else}}
+          <span class="cc-muted">Aucun Trait supplémentaire sélectionné.</span>
+          {{/each}}
+        </div>
+
+        <!-- Filtres & Onglets Standards / Linguistiques -->
+        <div class="cc-toolbar">
+          <div class="cc-subtabs">
+            <button type="button" class="cc-subtab cc-trait-tab {{#if (eq state.traitTab 'standards')}}is-active{{/if}}" data-tab="standards">Traits</button>
+            <button type="button" class="cc-subtab cc-trait-tab {{#if (eq state.traitTab 'linguistiques')}}is-active{{/if}}" data-tab="linguistiques">Langues</button>
+          </div>
+          <input type="text" class="cc-search cc-trait-search" value="{{state.traitFilter}}" placeholder="Rechercher un Trait..." />
+        </div>
+
+        <div class="cc-list-scroll cc-traits-catalog">
+          {{#each availableTraits as |t|}}
+          <div class="cc-list-row cc-trait-item {{#if t.isSelected}}is-chosen{{/if}} {{#unless t.allowed}}is-blocked{{/unless}}"
+            data-search="{{t.name}} {{t.description}}" title="{{#if t.reason}}{{t.reason}}{{else}}{{t.description}}{{/if}}">
+            <img src="{{t.img}}" class="cc-row-icon" />
+            <div class="cc-row-body">
+              <div class="cc-row-title">
+                <strong>{{t.name}}</strong>
+                <span class="cc-cost-tag">{{t.cout}} pt</span>
+                {{#if t.bonusCapaPoints}}
+                <span class="cc-badge-green">+{{t.bonusCapaPoints}} pt Cap.</span>
+                {{/if}}
+                {{#if t.reason}}
+                <span class="cc-reason-tag">{{t.reason}}</span>
+                {{/if}}
+              </div>
+              <div class="cc-row-desc">{{t.description}}</div>
+            </div>
+            <button type="button" class="cc-btn-small cc-trait-add" data-trait-id="{{t.id}}"
+              {{#if t.isSelected}}disabled{{else}}{{#unless t.allowed}}disabled{{/unless}}{{/if}}>
+              {{#if t.isSelected}}<i class="fas fa-check"></i>{{else}}<i class="fas fa-plus"></i>{{/if}}
+            </button>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 4 : CAPACITÉS                                       -->
+      <!-- ========================================================= -->
+      {{#if stepIs4}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">
+            {{#if summary.isLogidroide}}Capacités émergentes{{else}}Capacités{{/if}}
+            <span>(plafond {{summary.budget.capaciteMax}}, Passion ≥ 1)</span>
+          </h2>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="cc-counter {{#if (eq summary.capaRemaining 0)}}is-ok{{else}}is-warn{{/if}}">
+              Restants : <b>{{summary.capaRemaining}}</b> / {{summary.capaBudget}}
+              {{#if summary.traitBonusCapaPoints}}(dont +{{summary.traitBonusCapaPoints}} Traits){{/if}}
+            </span>
+            {{#if summary.isLogidroide}}
+            <span class="cc-counter {{#if summary.memoireSaturee}}is-danger{{/if}}">
+              Mémoire : <b>{{summary.memoireUsed}} / {{summary.memoireMax}}</b>
+            </span>
+            {{/if}}
+          </div>
+        </div>
+
+        <div class="cc-toolbar">
+          <input type="text" class="cc-search cc-capa-search" value="{{state.capaFilter}}" placeholder="Filtrer les Capacités..." />
+          <div class="cc-passion-box">
+            <label>Thème de Passion :</label>
+            <input type="text" class="cc-input cc-passion-input" value="{{state.passionLabel}}" placeholder="Ex : Opéra, Cuisine, Poésie..." />
+          </div>
+        </div>
+
+        <div class="cc-list-scroll cc-capas-list">
+          {{#each capacitesList as |c|}}
+          <div class="cc-list-row cc-capa-row {{#if c.isLockedFn}}is-fn-locked{{/if}} {{#unless c.allowed}}is-blocked{{/unless}} {{#if (gt c.score 0)}}is-chosen{{/if}}"
+            data-search="{{c.name}} {{c.attributLie}}" title="{{#if c.reason}}{{c.reason}}{{else}}{{c.description}}{{/if}}">
+            <div class="cc-row-body">
+              <div class="cc-row-title">
+                <strong>{{c.name}}</strong>
+                <span class="cc-attr-tag">{{c.attrShort}}</span>
+                {{#if c.passif}}<span class="cc-muted">(P)</span>{{/if}}
+                {{#if c.isPassion}}<span class="cc-badge-gold">Obligatoire ≥ 1</span>{{/if}}
+                {{#if c.isLockedFn}}<span class="cc-badge-teal">Fonction</span>{{/if}}
+                {{#if c.reason}}{{#unless c.isLockedFn}}<span class="cc-reason-tag">{{c.reason}}</span>{{/unless}}{{/if}}
+              </div>
+            </div>
+            <div class="cc-attr-controls">
+              <button type="button" class="cc-step-btn cc-capa-dec" data-capa-id="{{c.id}}" {{#unless c.canDec}}disabled{{/unless}}>−</button>
+              <span class="cc-capa-val">{{c.score}}</span>
+              <button type="button" class="cc-step-btn cc-capa-inc" data-capa-id="{{c.id}}" {{#unless c.canInc}}disabled{{/unless}}>+</button>
+            </div>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 5 : COMPOSANTS / DOTATIONS & MINI-BOUTIQUE          -->
+      <!-- ========================================================= -->
+      {{#if stepIs5}}
+      {{#if summary.isLogidroide}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Composants de départ <span>(Compagnon p. 30 — choisissez-en 2)</span></h2>
+          <span class="cc-counter {{#if (eq summary.selectedCompObjs.length 2)}}is-ok{{else}}is-warn{{/if}}">
+            Choisis : <b>{{summary.selectedCompObjs.length}} / 2</b>
+          </span>
+        </div>
+
+        <div class="cc-selected-bar">
+          <b>Sélectionnés :</b>
+          {{#each summary.selectedCompObjs as |sc|}}
+          <span class="cc-pill-selected">
+            {{sc.name}}
+            <a class="cc-comp-remove" data-slot-index="{{sc.slotIndex}}" title="Retirer"><i class="fas fa-times"></i></a>
+          </span>
+          {{else}}
+          <span class="cc-muted">Aucun composant choisi.</span>
+          {{/each}}
+        </div>
+
+        <div class="cc-composants-grid">
+          {{#each composantsBaseList as |comp|}}
+          <div class="cc-card cc-comp-card {{#if (gt comp.count 0)}}is-selected{{/if}}" title="{{comp.description}}">
+            <div class="cc-comp-head">
+              <strong class="cc-card-title">{{comp.name}}</strong>
+              {{#if (gt comp.count 0)}}<span class="cc-badge-teal">×{{comp.count}}</span>{{/if}}
+            </div>
+            <div class="cc-card-meta">{{comp.effet}}</div>
+            <button type="button" class="cc-btn-small cc-comp-add" data-comp-id="{{comp.id}}" {{#unless comp.canAdd}}disabled{{/unless}} style="margin-top: 4px;">
+              <i class="fas fa-plus"></i> Ajouter
+            </button>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{else}}
+      <section class="cc-section">
+        <h2 class="cc-title">Dotation gratuite de départ</h2>
+        <div class="cc-origin-bar">
+          <b>Inclus automatiquement :</b>
+          <span class="cc-pill-gold">Rations (×5)</span>
+          <span class="cc-pill-gold">Sac de voyage</span>
+          {{#unless summary.hasArmorGrantOrTrait}}
+          <span class="cc-pill-gold">Vêtements de voyage</span>
+          {{/unless}}
+        </div>
+
+        {{#if summary.startingGrants.length}}
+        <div class="cc-grants-grid">
+          {{#each summary.startingGrants as |g|}}
+          <div class="cc-grant-row">
+            <label><b>{{g.label}} :</b></label>
+            {{#if g.hasMultipleChoices}}
+            <select class="cc-grant-select" data-grant-id="{{g.id}}">
+              {{#each g.choices as |ch|}}
+              <option value="{{ch}}" {{#if (eq ch ../selected)}}selected{{/if}}>{{ch}}</option>
+              {{/each}}
+            </select>
+            {{else}}
+            <span class="cc-pill-selected">{{g.selected}}</span>
+            {{/if}}
+          </div>
+          {{/each}}
+        </div>
+        {{/if}}
+      </section>
+      {{/if}}
+
+      <!-- MINI-BOUTIQUE D'ACHAT (2 COLONNES) -->
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Mini-Boutique d'équipement <span>(facultatif — achats à prix coûtant)</span></h2>
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <span class="cc-counter {{#if (lt summary.taelsRemaining 0)}}is-danger{{else}}is-ok{{/if}}">
+              Taels : <b>{{summary.taelsRemaining}}</b> / {{summary.startingTaels}}
+            </span>
+            <span class="cc-counter {{#if summary.bagageSurcharge}}is-danger{{/if}}">
+              Bagage : <b>{{summary.bagageUsed}} / {{summary.bagageMax}}</b>
+            </span>
+          </div>
+        </div>
+
+        {{#if summary.isLogidroide}}
+        <div class="cc-info-note">
+          <i class="fas fa-info-circle"></i> Logidroïde (Compagnon p. 31) : seuls les <b>Androïdes</b> peuvent porter une <b>Armure Légère</b> ; pour utiliser une arme, prévoyez un <b>Appendice préhensile</b>, <b>offensif</b> ou une <b>Tourelle</b>.
+        </div>
+        {{/if}}
+
+        <div class="cc-shop-layout">
+          <!-- COLONNE GAUCHE : CATALOGUE -->
+          <div class="cc-shop-catalog">
+            <div class="cc-toolbar" style="margin-bottom: 6px;">
+              <div class="cc-subtabs">
+                {{#each shopCategories as |cat|}}
+                <button type="button" class="cc-subtab cc-shop-tab {{#if cat.active}}is-active{{/if}}" data-category="{{cat.key}}">{{cat.label}}</button>
+                {{/each}}
+              </div>
+            </div>
+            <div class="cc-toolbar" style="margin-bottom: 6px;">
+              <input type="text" class="cc-search cc-shop-search" value="{{state.shopFilter}}" placeholder="Chercher un objet..." />
+              <label class="cc-check-inline">
+                <input type="checkbox" class="cc-shop-affordable" {{checked state.shopAffordableOnly}} />
+                <span>Abordables</span>
+              </label>
+            </div>
+            <div class="cc-list-scroll cc-shop-list">
+              {{#each shopItems as |it|}}
+              <div class="cc-list-row cc-shop-row {{#unless it.canBuy}}is-blocked{{/unless}}" data-search="{{it.name}} {{it.meta}}" title="{{it.description}}">
+                <img src="{{it.img}}" class="cc-row-icon" />
+                <div class="cc-row-body">
+                  <div class="cc-row-title">
+                    <strong>{{it.name}}</strong>
+                    <span class="cc-cost-tag">{{it.prix}} T</span>
+                    <span class="cc-muted">Enc. {{it.encombrement}}</span>
+                  </div>
+                  {{#if it.meta}}<div class="cc-row-desc">{{it.meta}}</div>{{/if}}
+                </div>
+                <button type="button" class="cc-btn-small cc-shop-buy" data-uuid="{{it.uuid}}" {{#unless it.canBuy}}disabled{{/unless}}>
+                  <i class="fas fa-cart-plus"></i>
+                </button>
+              </div>
+              {{else}}
+              <div class="cc-empty-msg">Aucun objet disponible dans cette catégorie.</div>
+              {{/each}}
+            </div>
+          </div>
+
+          <!-- COLONNE DROITE : PANIER -->
+          <div class="cc-shop-cart">
+            <h3 class="cc-cart-title"><i class="fas fa-shopping-bag"></i> Panier ({{summary.cartCost}} taels)</h3>
+            <div class="cc-list-scroll cc-cart-list">
+              {{#each state.cart as |ci idx|}}
+              <div class="cc-cart-row">
+                <div class="cc-cart-info">
+                  <strong>{{ci.name}}</strong>
+                  <small>{{ci.prix}} T • Enc. {{ci.encombrement}}</small>
+                </div>
+                <div class="cc-cart-actions">
+                  <button type="button" class="cc-step-btn cc-cart-dec" data-index="{{idx}}">−</button>
+                  <span>{{ci.qty}}</span>
+                  <button type="button" class="cc-step-btn cc-cart-inc" data-index="{{idx}}">+</button>
+                  <a class="cc-cart-remove" data-index="{{idx}}" title="Retirer"><i class="fas fa-trash"></i></a>
+                </div>
+              </div>
+              {{else}}
+              <div class="cc-empty-msg">Panier vide — vous conserverez {{summary.taelsRemaining}} taels sur votre fiche.</div>
+              {{/each}}
+            </div>
+          </div>
+        </div>
+      </section>
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 6 : MAGIE & ESPRITS                                 -->
+      <!-- ========================================================= -->
+      {{#if stepIs6}}
+      {{#if (gt summary.sorcellerieScore 0)}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Sortilèges de départ <span>(Coût max / sort : {{summary.spellMaxSinglePM}} PM)</span></h2>
+          <div style="display: flex; gap: 8px;">
+            <span class="cc-counter">Sorts : <b>{{summary.spellSelectedCount}} / {{summary.spellMaxCount}}</b></span>
+            <span class="cc-counter">PM cumulés : <b>{{summary.spellSelectedPM}} / {{summary.spellMaxTotalPM}}</b></span>
+          </div>
+        </div>
+
+        <div class="cc-subtabs" style="margin-bottom: 8px;">
+          {{#each spellSchools as |sc|}}
+          <button type="button" class="cc-subtab cc-spell-school {{#if sc.active}}is-active{{/if}}" data-school="{{sc.key}}">{{sc.label}}</button>
+          {{/each}}
+        </div>
+
+        <div class="cc-list-scroll cc-spells-list">
+          {{#each spellsList as |sp|}}
+          <div class="cc-list-row {{#if sp.isSelected}}is-chosen{{/if}} {{#unless sp.allowed}}is-blocked{{/unless}}" title="{{#if sp.reason}}{{sp.reason}}{{else}}{{sp.description}}{{/if}}">
+            <img src="{{sp.img}}" class="cc-row-icon" />
+            <div class="cc-row-body">
+              <div class="cc-row-title">
+                <strong>{{sp.name}}</strong>
+                <span class="cc-badge-teal">{{sp.schoolLabel}}</span>
+                <span class="cc-cost-tag">{{sp.coutPM}} PM</span>
+                {{#if sp.reason}}<span class="cc-reason-tag">{{sp.reason}}</span>{{/if}}
+              </div>
+              <div class="cc-row-desc">{{sp.description}}</div>
+            </div>
+            <button type="button" class="cc-btn-small cc-spell-toggle" data-uuid="{{sp.uuid}}"
+              {{#unless sp.isSelected}}{{#unless sp.allowed}}disabled{{/unless}}{{/unless}}>
+              {{#if sp.isSelected}}<i class="fas fa-times"></i>{{else}}<i class="fas fa-plus"></i>{{/if}}
+            </button>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+
+      {{#if (gt summary.spiritismeScore 0)}}
+      <section class="cc-section">
+        <div class="cc-section-header">
+          <h2 class="cc-title">Invocations d'Esprits naturels mineurs</h2>
+          <span class="cc-counter">Choisies : <b>{{summary.invocSelectedCount}} / {{summary.invocMaxCount}}</b></span>
+        </div>
+
+        <div class="cc-list-scroll cc-spells-list">
+          {{#each invocationsList as |inv|}}
+          <div class="cc-list-row {{#if inv.isSelected}}is-chosen{{/if}} {{#unless inv.allowed}}is-blocked{{/unless}}" title="{{#if inv.reason}}{{inv.reason}}{{else}}{{inv.description}}{{/if}}">
+            <img src="{{inv.img}}" class="cc-row-icon" />
+            <div class="cc-row-body">
+              <div class="cc-row-title">
+                <strong>{{inv.name}}</strong>
+                <span class="cc-cost-tag">{{inv.coutPM}} PM</span>
+                {{#if inv.reason}}<span class="cc-reason-tag">{{inv.reason}}</span>{{/if}}
+              </div>
+              <div class="cc-row-desc">{{inv.description}}</div>
+            </div>
+            <button type="button" class="cc-btn-small cc-invoc-toggle" data-uuid="{{inv.uuid}}"
+              {{#unless inv.isSelected}}{{#unless inv.allowed}}disabled{{/unless}}{{/unless}}>
+              {{#if inv.isSelected}}<i class="fas fa-times"></i>{{else}}<i class="fas fa-plus"></i>{{/if}}
+            </button>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+      {{/if}}
+      {{/if}}
+
+      <!-- ========================================================= -->
+      <!-- ÉTAPE 7 : RÉCAPITULATIF & GÉNÉRATION                      -->
+      <!-- ========================================================= -->
+      {{#if stepIs7}}
+      <section class="cc-section">
+        <h2 class="cc-title">Récapitulatif avant création</h2>
+
+        {{#if allCreationIssues.length}}
+        <div class="cc-alert-box">
+          <i class="fas fa-exclamation-triangle"></i>
+          <div>
+            <strong>Points à compléter :</strong>
+            {{#each allCreationIssues as |iss|}}
+            <div>• {{iss}}</div>
+            {{/each}}
+          </div>
+        </div>
+        {{/if}}
+
+        <div class="cc-recap-grid">
+          <div class="cc-recap-card">
+            <h3>Identité</h3>
+            <p><b>Nom :</b> {{state.name}}</p>
+            <p><b>Peuple :</b> {{summary.peuple.name}} {{#if summary.culture.nom}}({{summary.culture.nom}}){{/if}}</p>
+            {{#if summary.isLogidroide}}
+            <p><b>Armature :</b> {{#if summary.armCfg}}{{summary.armCfg.label}}{{else}}—{{/if}}</p>
+            <p><b>Fonction :</b> {{#if summary.fnCfg}}{{summary.fnCfg.label}}{{else}}—{{/if}}</p>
+            {{/if}}
+            <p><b>Taels restants :</b> {{summary.taelsRemaining}} taels</p>
+          </div>
+
+          <div class="cc-recap-card">
+            <h3>Traits ({{summary.allTraits.length}})</h3>
+            <div class="cc-pill-wrap">
+              {{#each summary.originTraits.cultural as |ot|}}<span class="cc-pill-gold">{{ot.name}}</span>{{/each}}
+              {{#each summary.originTraits.linguistic as |lt|}}<span class="cc-pill-lang">{{lt.name}}</span>{{/each}}
+              {{#each state.selectedTraits as |tr|}}<span class="cc-pill-selected">{{tr.customName}}</span>{{/each}}
+            </div>
+          </div>
+
+          <div class="cc-recap-card">
+            <h3>Capacités ({{recapCapacites.length}})</h3>
+            <div class="cc-pill-wrap">
+              {{#each recapCapacites as |rc|}}
+              <span class="cc-pill-selected">{{rc.name}} <b>{{rc.score}}</b></span>
+              {{/each}}
+            </div>
+          </div>
+
+          <div class="cc-recap-card">
+            <h3>{{#if summary.isLogidroide}}Composants & Achats{{else}}Équipement & Magie{{/if}}</h3>
+            {{#if summary.isLogidroide}}
+            <p><b>Composants :</b> {{#each summary.selectedCompObjs as |c|}}{{c.name}}{{#unless @last}}, {{/unless}}{{/each}}</p>
+            {{else}}
+            <p><b>Dotation :</b> Rations (×5), Sac de voyage{{#unless summary.hasArmorGrantOrTrait}}, Vêtements de voyage{{/unless}}{{#each summary.startingGrants as |g|}}, {{g.selected}}{{/each}}</p>
+            {{/if}}
+            {{#if state.cart.length}}
+            <p><b>Achats :</b> {{#each state.cart as |ci|}}{{ci.name}} ×{{ci.qty}}{{#unless @last}}, {{/unless}}{{/each}}</p>
+            {{/if}}
+            {{#if state.selectedSpells.length}}
+            <p><b>Sortilèges :</b> {{#each state.selectedSpells as |sp|}}{{sp.name}} ({{sp.coutPM}} PM){{#unless @last}}, {{/unless}}{{/each}}</p>
+            {{/if}}
+            {{#if state.selectedInvocations.length}}
+            <p><b>Invocations :</b> {{#each state.selectedInvocations as |inv|}}{{inv.name}}{{#unless @last}}, {{/unless}}{{/each}}</p>
+            {{/if}}
+          </div>
+        </div>
+      </section>
+      {{/if}}
+
+    </div>
+
+    <!-- COLONNE DROITE : PANNEAU DE SYNTHÈSE EN DIRECT -->
+    <aside class="cc-sidebar cc-sidebar-scroll">
+      <div class="cc-sidebar-head">
+        <img src="{{state.img}}" class="cc-sidebar-avatar" />
+        <div>
+          <div class="cc-sidebar-name">{{state.name}}</div>
+          <div class="cc-sidebar-peuple">
+            {{#if summary.peuple}}{{summary.peuple.name}}{{else}}Aucun peuple{{/if}}
+            {{#if summary.culture.nom}}{{#unless (eq summary.culture.nom "Origine")}} — {{summary.culture.nom}}{{/unless}}{{/if}}
+          </div>
+        </div>
+      </div>
+
+      <div class="cc-sidebar-block">
+        <h4>Attributs</h4>
+        <div class="cc-mini-attr-grid">
+          {{#each attributsList as |at|}}
+          <div class="cc-mini-attr {{#if at.isFortune}}is-fortune{{/if}}">
+            <span>{{at.short}}</span>
+            <b>{{at.total}}</b>
+          </div>
+          {{/each}}
+        </div>
+      </div>
+
+      <div class="cc-sidebar-block">
+        <h4>Aperçu Secondaires</h4>
+        <div class="cc-mini-sec-grid">
+          <div><span>PV</span><b>{{summary.secondaires.pvMax}}</b></div>
+          <div><span>PM</span><b>{{summary.secondaires.pmMax}}</b></div>
+          <div><span>RDC</span><b>{{summary.secondaires.rdcMax}}</b></div>
+          <div><span>SdB</span><b>{{summary.secondaires.sb}}</b></div>
+          <div><span>Rés. Phy</span><b>{{summary.secondaires.resPhys}}</b></div>
+          <div><span>Rés. Mag</span><b>{{summary.secondaires.resMag}}</b></div>
+          <div><span>Rés. Men</span><b>{{summary.secondaires.resMent}}</b></div>
+          <div><span>Rap.</span><b>{{summary.secondaires.rapidite}}</b></div>
+        </div>
+      </div>
+
+      <div class="cc-sidebar-block">
+        <h4>Budgets</h4>
+        <ul class="cc-budget-list">
+          {{#unless summary.isLogidroide}}
+          <li><span>Attributs :</span> <b>{{summary.attrSpent}} / {{summary.budget.attributPoints}}</b></li>
+          {{else}}
+          <li><span>Armature :</span> <b>{{#if summary.armCfg}}{{summary.armCfg.label}}{{else}}—{{/if}}</b></li>
+          <li><span>Fonction :</span> <b>{{#if summary.fnCfg}}{{summary.fnCfg.label}}{{else}}—{{/if}}</b></li>
+          {{/unless}}
+          <li><span>Traits :</span> <b>{{summary.traitSpent}} / {{summary.budget.traitPoints}}</b></li>
+          <li><span>Capacités :</span> <b>{{summary.capaSpent}} / {{summary.capaBudget}}</b></li>
+          {{#if summary.isLogidroide}}
+          <li><span>Composants :</span> <b>{{summary.selectedCompObjs.length}} / 2</b></li>
+          <li><span>Mémoire :</span> <b>{{summary.memoireUsed}} / {{summary.memoireMax}}</b></li>
+          {{/if}}
+          <li><span>Taels :</span> <b>{{summary.taelsRemaining}}</b></li>
+          <li><span>Bagage :</span> <b>{{summary.bagageUsed}} / {{summary.bagageMax}}</b></li>
+        </ul>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- PIED DE FENÊTRE : NAVIGATION -->
+  <footer class="cc-footer">
+    <button type="button" class="cc-nav-btn cc-btn-prev" {{#if stepIs1}}disabled{{/if}}>
+      <i class="fas fa-arrow-left"></i> Précédent
+    </button>
+
+    <div class="cc-footer-center">
+      Étape {{state.step}} / 7
+    </div>
+
+    {{#unless stepIs7}}
+    <button type="button" class="cc-nav-btn is-primary cc-btn-next">
+      Suivant <i class="fas fa-arrow-right"></i>
+    </button>
+    {{else}}
+    <button type="button" class="cc-nav-btn is-success cc-btn-finalize" {{#unless canFinalize}}{{#unless isGM}}disabled{{/unless}}{{/unless}}>
+      <i class="fas fa-check-double"></i> Créer le Personnage
+    </button>
+    {{/unless}}
+  </footer>
+</div>

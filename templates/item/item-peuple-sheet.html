@@ -1,40 +1,19 @@
 <form class="{{cssClass}} item-sheet" autocomplete="off" style="display: flex; flex-direction: column; height: 100%;">
   
-  <!-- EN-TÊTE : Image, Nom et Traits -->
-  <header class="sheet-header" style="display: flex; gap: 15px; margin-bottom: 10px; border-bottom: 2px solid #c19a5b; padding-bottom: 10px;">
-    <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="width: 72px; height: 72px; border: 1px solid #c19a5b; border-radius: 5px; object-fit: cover;" />
+  <!-- EN-TÊTE : Image et Nom du Peuple -->
+  <header class="sheet-header" style="display: flex; gap: 15px; align-items: center; margin-bottom: 10px; border-bottom: 2px solid #c19a5b; padding-bottom: 10px;">
+    <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="width: 68px; height: 68px; border: 1px solid #c19a5b; border-radius: 5px; object-fit: cover;" />
     
     <div style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
       <h1 style="margin: 0; border: none;">
         <input name="name" type="text" value="{{item.name}}" placeholder="Nom du Peuple" style="font-size: 24px; font-weight: bold; background: transparent; border: none; width: 100%; color: white;" {{#unless editable}}disabled{{/unless}}/>
       </h1>
-      
-      <!-- Zone de Dépôt des Traits (Glisser-Déposer) -->
-      <div style="margin-top: 10px; flex: 1;">
-        <label style="font-weight: bold; font-size: 13px; color: #555;">Traits culturels (Glissez-déposez ici) :</label>
-        
-        <div class="traits-drop-zone" style="display: flex; flex-wrap: wrap; gap: 5px; min-height: 32px; border: 1px dashed #c19a5b; border-radius: 3px; padding: 5px; background: rgba(0,0,0,0.05); align-items: center;">
-          
-          {{#each traitsList}}
-          <!-- Badge du Trait -->
-          <div style="display: flex; align-items: center; gap: 5px; background: #e2c98d; border: 1px solid #c19a5b; border-radius: 15px; padding: 2px 8px; font-size: 12px; color: #1a252c;">
-            <img src="{{this.img}}" style="flex: 0 0 16px; width: 16px; height: 16px; object-fit: cover; border: none; border-radius: 50%;" />
-            <span style="font-weight: bold;">{{this.name}}</span>
-            {{#if ../editable}}
-            <!-- Bouton Supprimer (Corbeille) -->
-            <a class="trait-delete" data-uuid="{{this.uuid}}" title="Retirer ce Trait" style="color: #b32424; cursor: pointer; margin-left: 3px;">
-              <i class="fas fa-times"></i>
-            </a>
-            {{/if}}
-          </div>
-          {{/each}}
-
-          <!-- Message si la liste est vide -->
-          {{#unless traitsList.length}}
-          <span style="color: #888; font-style: italic; font-size: 12px;">Aucun Trait assigné...</span>
-          {{/unless}}
-          
-        </div>
+      <div style="margin-top: 4px; font-size: 12px; color: #e2c98d;">
+        {{#if culturesList.length}}
+          <i class="fas fa-globe"></i> <b>{{culturesList.length}}</b> culture(s) configurée(s) — les Traits raciaux et linguistiques se gèrent dans l'onglet <b>Cultures</b>.
+        {{else}}
+          <i class="fas fa-info-circle"></i> Configurez les Cultures et leurs Traits dans l'onglet <b>Cultures</b>.
+        {{/if}}
       </div>
     </div>
   </header>
@@ -42,6 +21,7 @@
   <!-- NAVIGATION (Onglets) -->
   <nav class="sheet-tabs tabs" data-group="primary" style="display: flex; gap: 15px; border-bottom: 1px solid #c19a5b; margin-bottom: 10px; font-weight: bold;">
     <a class="item" data-tab="description" style="cursor: pointer; padding-bottom: 5px;">Description</a>
+    <a class="item" data-tab="cultures" style="cursor: pointer; padding-bottom: 5px;">Cultures ({{culturesList.length}})</a>
     <a class="item" data-tab="attributs" style="cursor: pointer; padding-bottom: 5px;">Bases d'Attributs</a>
   </nav>
 
@@ -50,16 +30,97 @@
     
     <!-- ONGLET 1 : DESCRIPTION -->
     <div class="tab description" data-group="primary" data-tab="description" style="height: 100%;">
-      <!-- Le même correctif CSS que pour les Traits pour forcer l'affichage de l'éditeur -->
       <div style="height: 100%; min-height: 150px;">
         {{editor enrichedDescription target="system.description" button=true editable=editable engine="prosemirror"}}
       </div>
     </div>
 
-    <!-- ONGLET 2 : BASES D'ATTRIBUTS -->
+    <!-- ONGLET 2 : CULTURES -->
+    <div class="tab cultures" data-group="primary" data-tab="cultures" style="padding: 5px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px;">
+        <span style="font-size: 12px; color: #444; font-style: italic;">
+          Chaque culture définit ses propres <b>Traits culturels</b> et <b>Traits linguistiques</b> (glissez-déposez des Traits depuis le compendium dans chaque zone).
+        </span>
+        {{#if editable}}
+        <button type="button" class="peuple-culture-add" style="width: auto; flex: 0 0 auto; padding: 3px 10px; font-size: 12px; height: 26px;">
+          <i class="fas fa-plus"></i> Ajouter une Culture
+        </button>
+        {{/if}}
+      </div>
+
+      {{#each culturesList as |cult idx|}}
+      <div class="peuple-culture-card" data-culture-index="{{idx}}" style="border: 1px solid #c19a5b; border-radius: 5px; padding: 8px; margin-bottom: 10px; background: rgba(255,255,255,0.72);">
+        <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+          <input type="text" class="peuple-culture-field" data-index="{{idx}}" data-field="nom" value="{{cult.nom}}" placeholder="Nom de la culture (laisser vide si culture unique)" style="flex: 1; font-weight: bold; color: #0e3a47; border: 1px solid #c19a5b; border-radius: 3px; padding: 3px 7px;" {{#unless ../editable}}disabled{{/unless}} />
+          {{#if cult.parDefaut}}
+          <span style="font-size: 11px; font-weight: bold; color: #0e3a47; background: #e2c98d; border: 1px solid #c19a5b; border-radius: 3px; padding: 2px 7px; white-space: nowrap;">
+            Par défaut
+          </span>
+          {{/if}}
+          {{#if ../editable}}
+          <a class="peuple-culture-delete" data-index="{{idx}}" title="Supprimer cette Culture" style="color: #b32424; cursor: pointer;">
+            <i class="fas fa-trash"></i>
+          </a>
+          {{/if}}
+        </div>
+
+        {{#if ../editable}}
+        <textarea class="peuple-culture-field peuple-culture-desc" data-index="{{idx}}" data-field="description" rows="3" wrap="soft"
+          placeholder="Texte explicatif de la culture...">{{cult.description}}</textarea>
+        {{else}}
+        {{#if cult.description}}
+        <p class="peuple-culture-desc-readonly">{{cult.description}}</p>
+        {{/if}}
+        {{/if}}
+
+        <!-- Zone Traits culturels -->
+        <div style="margin-bottom: 6px;">
+          <div style="font-size: 11px; font-weight: bold; color: #0e3a47; margin-bottom: 3px;">Traits culturels / raciaux :</div>
+          <div class="culture-traits-drop" data-culture-index="{{idx}}" data-trait-bucket="traitsCulturels" style="display: flex; flex-wrap: wrap; gap: 5px; min-height: 30px; border: 1px dashed #c19a5b; border-radius: 3px; padding: 4px 6px; background: rgba(14,58,71,0.05); align-items: center;">
+            {{#each cult.resolvedCulturels as |tr tIdx|}}
+            <div style="display: flex; align-items: center; gap: 5px; background: #e2c98d; border: 1px solid #c19a5b; border-radius: 15px; padding: 2px 8px; font-size: 12px; color: #1a252c;">
+              <img src="{{tr.img}}" style="flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; border: none; object-fit: cover;" />
+              <span style="font-weight: bold;">{{tr.name}}</span>
+              {{#if ../../editable}}
+              <a class="culture-trait-delete" data-culture-index="{{idx}}" data-trait-bucket="traitsCulturels" data-trait-index="{{tIdx}}" title="Retirer ce Trait" style="color: #b32424; cursor: pointer; margin-left: 2px;"><i class="fas fa-times"></i></a>
+              {{/if}}
+            </div>
+            {{else}}
+            <span style="color: #777; font-style: italic; font-size: 11px;">Glissez-déposez un Trait culturel ici...</span>
+            {{/each}}
+          </div>
+        </div>
+
+        <!-- Zone Traits linguistiques -->
+        <div>
+          <div style="font-size: 11px; font-weight: bold; color: #4a2c66; margin-bottom: 3px;">Traits linguistiques :</div>
+          <div class="culture-traits-drop" data-culture-index="{{idx}}" data-trait-bucket="traitsLinguistiques" style="display: flex; flex-wrap: wrap; gap: 5px; min-height: 30px; border: 1px dashed #4a2c66; border-radius: 3px; padding: 4px 6px; background: rgba(74,44,102,0.05); align-items: center;">
+            {{#each cult.resolvedLinguistiques as |tr tIdx|}}
+            <div style="display: flex; align-items: center; gap: 5px; background: #dfd3eb; border: 1px solid #4a2c66; border-radius: 15px; padding: 2px 8px; font-size: 12px; color: #2b1840;">
+              <img src="{{tr.img}}" style="flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; border: none; object-fit: cover;" />
+              <span style="font-weight: bold;">{{tr.name}}</span>
+              {{#if ../../editable}}
+              <a class="culture-trait-delete" data-culture-index="{{idx}}" data-trait-bucket="traitsLinguistiques" data-trait-index="{{tIdx}}" title="Retirer ce Trait linguistique" style="color: #b32424; cursor: pointer; margin-left: 2px;"><i class="fas fa-times"></i></a>
+              {{/if}}
+            </div>
+            {{else}}
+            <span style="color: #777; font-style: italic; font-size: 11px;">Glissez-déposez un Trait linguistique ici...</span>
+            {{/each}}
+          </div>
+        </div>
+      </div>
+      {{else}}
+      <div style="text-align: center; color: #666; font-style: italic; padding: 18px 12px; border: 1px dashed #c19a5b; border-radius: 5px; background: rgba(255,255,255,0.4);">
+        Aucune culture configurée pour ce Peuple.<br/>
+        Cliquez sur <b>« Ajouter une Culture »</b> ci-dessus (ou exécutez la <b>Macro 2 — Peuples &amp; Cultures</b> après avoir rechargé Foundry).
+      </div>
+      {{/each}}
+    </div>
+
+    <!-- ONGLET 3 : BASES D'ATTRIBUTS -->
     <div class="tab attributs" data-group="primary" data-tab="attributs" style="padding: 10px;">
       <p style="font-size: 12px; color: #555; font-style: italic; margin-top: 0;">
-        Saisissez ici les valeurs de base des Attributs pour ce peuple.
+        Saisissez ici les valeurs de base des Attributs pour ce peuple (pour un Logidroïde, ils sont définis par son Armature).
       </p>
 
       <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 15px;">
@@ -68,19 +129,19 @@
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Caractère</label>
-            <input type="number" name="system.bonusCaractere" value="{{system.bonusCaractere}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusCaractere" value="{{system.bonusCaractere}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Discernement</label>
-            <input type="number" name="system.bonusDiscernement" value="{{system.bonusDiscernement}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusDiscernement" value="{{system.bonusDiscernement}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Maîtrise</label>
-            <input type="number" name="system.bonusMaitrise" value="{{system.bonusMaitrise}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusMaitrise" value="{{system.bonusMaitrise}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Prestance</label>
-            <input type="number" name="system.bonusPrestance" value="{{system.bonusPrestance}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusPrestance" value="{{system.bonusPrestance}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
         </div>
 
@@ -88,11 +149,11 @@
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Robustesse</label>
-            <input type="number" name="system.bonusRobustesse" value="{{system.bonusRobustesse}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusRobustesse" value="{{system.bonusRobustesse}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc;">
             <label style="font-weight: bold;">Vigueur</label>
-            <input type="number" name="system.bonusVigueur" value="{{system.bonusVigueur}}" min="0" max="3" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
+            <input type="number" name="system.bonusVigueur" value="{{system.bonusVigueur}}" min="0" max="5" style="width: 40px; text-align: center; border: 1px solid #c19a5b;" {{#unless editable}}disabled{{/unless}}/>
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px dotted #ccc; margin-top: 10px;">
             <label style="font-weight: bold; color: #0e3a47;">Fortune</label>

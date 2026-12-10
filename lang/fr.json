@@ -1,4 +1,6 @@
 {
+  "TYPES.Item.atout": "Atout",
+  "TYPES.Item.trait": "Trait",
   "TYPES.Item.traitSpecial": "Trait Spécial",
   "LOREANDLEGACY": {
     "Nom": "Nom du Personnage",

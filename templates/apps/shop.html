@@ -1,0 +1,204 @@
+<div class="shop-root">
+  <!-- EN-TÊTE : PERSONNAGE ACHETEUR, BOURSE & CONTRÔLES MJ -->
+  <header class="shop-header">
+    <div class="shop-buyer-bar">
+      <div class="shop-buyer-select">
+        <i class="fas fa-store" style="color: #e2c98d; font-size: 18px;"></i>
+        <label>Acheteur :</label>
+        {{#if selectableActors.length}}
+        <select class="shop-actor-select">
+          {{#each selectableActors as |ac|}}
+          <option value="{{ac.id}}" {{#if ac.selected}}selected{{/if}}>{{ac.name}} ({{ac.taels}} taels)</option>
+          {{/each}}
+        </select>
+        {{else}}
+        <span style="color: #f8d7da; font-size: 12px;">Aucun personnage joueur disponible</span>
+        {{/if}}
+      </div>
+
+      {{#if actor}}
+      <div class="shop-buyer-stats">
+        <span class="shop-stat-pill">
+          <i class="fas fa-coins"></i> Taels : <b>{{actorTaels}}</b>
+          {{#if cart.length}}→ <b class="{{#if (lt taelsAfter 0)}}is-danger{{/if}}">{{taelsAfter}}</b>{{/if}}
+        </span>
+        <span class="shop-stat-pill {{#if bagageSurcharge}}is-danger{{/if}}">
+          <i class="fas fa-suitcase"></i> Bagage : <b>{{bagageAfter}} / {{actorBagageMax}}</b>
+        </span>
+        {{#unless (eq priceModPct 0)}}
+        <span class="shop-stat-pill is-mod" title="Modificateur de prix défini par le MJ">
+          Tarif : <b>{{priceModLabel}}</b>
+        </span>
+        {{/unless}}
+      </div>
+      {{/if}}
+    </div>
+
+    {{#if isGM}}
+    <div class="shop-gm-bar">
+      <span class="shop-gm-tag"><i class="fas fa-crown"></i> MJ</span>
+      <label class="shop-gm-check" title="Ouvre ou ferme Le Relais des Francs-Lanciers aux joueurs">
+        <input type="checkbox" class="shop-gm-toggle-open" {{checked shopOpenToPlayers}} />
+        <span>Ouvert aux joueurs</span>
+      </label>
+      <label class="shop-gm-check" title="Rend le rayon Arcanotech visible dans Le Relais des Francs-Lanciers">
+        <input type="checkbox" class="shop-gm-toggle-arcano" {{checked arcanotechAllowed}} />
+        <span>Rayon Arcanotech</span>
+      </label>
+      <label class="shop-gm-check">
+        <span>Modif. prix :</span>
+        <select class="shop-gm-price-mod">
+          <option value="-30" {{#if (eq priceModPct -30)}}selected{{/if}}>-30 %</option>
+          <option value="-20" {{#if (eq priceModPct -20)}}selected{{/if}}>-20 %</option>
+          <option value="-10" {{#if (eq priceModPct -10)}}selected{{/if}}>-10 %</option>
+          <option value="0" {{#if (eq priceModPct 0)}}selected{{/if}}>0 % (Normal)</option>
+          <option value="10" {{#if (eq priceModPct 10)}}selected{{/if}}>+10 %</option>
+          <option value="25" {{#if (eq priceModPct 25)}}selected{{/if}}>+25 %</option>
+          <option value="50" {{#if (eq priceModPct 50)}}selected{{/if}}>+50 %</option>
+        </select>
+      </label>
+    </div>
+    {{/if}}
+  </header>
+
+  <!-- BARRE DE RAYONS -->
+  <nav class="shop-tabs">
+    {{#each tabs as |tab|}}
+    <button type="button" class="shop-tab-btn {{#if tab.active}}is-active{{/if}} {{#if (eq tab.key 'vendre')}}is-sell{{/if}}"
+      data-category="{{tab.key}}">
+      {{#if (eq tab.key 'vendre')}}<i class="fas fa-hand-holding-usd"></i> {{/if}}{{tab.label}}
+      {{#if tab.gmOnlyBadge}}<span class="shop-gm-mini">MJ</span>{{/if}}
+    </button>
+    {{/each}}
+  </nav>
+
+  <!-- CORPS PRINCIPAL : CATALOGUE (GAUCHE) + PANIER (DROITE) -->
+  <div class="shop-body">
+
+    <!-- COLONNE GAUCHE : CATALOGUE OU REVENTE -->
+    <section class="shop-catalog-pane">
+      <div class="shop-filters">
+        <input type="text" class="shop-search-input" value="{{state.search}}"
+          placeholder="{{#if isSellTab}}Filtrer votre inventaire...{{else}}Rechercher dans ce rayon...{{/if}}" />
+
+        {{#unless isSellTab}}
+        <label class="shop-filter-check">
+          <input type="checkbox" class="shop-affordable-check" {{checked state.affordableOnly}} />
+          <span>Abordables</span>
+        </label>
+        {{/unless}}
+      </div>
+
+      {{#if canEnchantCategory}}
+      <div class="shop-enchant-bar">
+        <label><i class="fas fa-magic"></i> Variante enchantée :</label>
+        <select class="shop-enchant-select">
+          <option value="" {{#if (eq state.enchantChoice "")}}selected{{/if}}>Standard (×1)</option>
+          {{#each enchantOptions as |ench|}}
+          <option value="{{ench.key}}" {{#if (eq ../state.enchantChoice ench.key)}}selected{{/if}}>
+            {{ench.icon}} {{ench.label}} (Prix ×{{ench.rarete}})
+          </option>
+          {{/each}}
+        </select>
+        {{#if activeEnchantCfg}}
+        <span class="shop-enchant-hint">{{activeEnchantCfg.short}}</span>
+        {{/if}}
+      </div>
+      {{/if}}
+
+      <div class="shop-catalog-scroll">
+        {{#if isSellTab}}
+        <!-- ONGLET REVENTE -->
+        {{#each sellableItems as |si|}}
+        <div class="shop-item-row" data-search="{{si.name}}">
+          <img src="{{si.img}}" class="shop-item-icon" />
+          <div class="shop-item-info">
+            <div class="shop-item-title">
+              <strong>{{si.name}}</strong>
+              {{#if si.enchantLabel}}<span class="shop-ench-pill">{{si.enchantLabel}}</span>{{/if}}
+              {{#if si.equipe}}<span class="shop-eq-tag">(Équipé)</span>{{/if}}
+            </div>
+            <div class="shop-item-meta">Valeur neuve : {{si.basePrix}} T • Enc. {{si.encombrement}}</div>
+          </div>
+          <div class="shop-item-price is-sell">+{{si.sellPrice}} T</div>
+          <button type="button" class="shop-btn-action is-sell shop-sell-btn" data-item-id="{{si.id}}" data-sell-price="{{si.sellPrice}}"
+            title="Vendre cet objet à 50 % de sa valeur">
+            <i class="fas fa-coins"></i> Vendre
+          </button>
+        </div>
+        {{else}}
+        <div class="shop-empty">Aucun objet revendable dans l'inventaire de ce personnage.</div>
+        {{/each}}
+        {{else}}
+        <!-- CATALOGUE D'ACHAT -->
+        {{#each catalogItems as |it|}}
+        <div class="shop-item-row {{#unless it.canBuy}}is-unaffordable{{/unless}}" data-search="{{it.name}} {{it.meta}}" title="{{it.description}}">
+          <img src="{{it.img}}" class="shop-item-icon" />
+          <div class="shop-item-info">
+            <div class="shop-item-title">
+              <strong>{{it.name}}</strong>
+              {{#if it.appliedEnchantCfg}}<span class="shop-ench-pill">{{it.appliedEnchantCfg.icon}} {{it.appliedEnchantCfg.label}}</span>{{/if}}
+            </div>
+            <div class="shop-item-meta">
+              {{it.meta}}{{#if (gt it.encombrement 0)}} • Enc. {{it.encombrement}}{{/if}}
+            </div>
+          </div>
+          <div class="shop-item-price">{{it.prix}} T</div>
+          <button type="button" class="shop-btn-action shop-add-cart" data-uuid="{{it.uuid}}" {{#unless it.canBuy}}disabled{{/unless}}
+            title="{{#if it.canBuy}}Ajouter au panier{{else}}Taels insuffisants{{/if}}">
+            <i class="fas fa-cart-plus"></i>
+          </button>
+        </div>
+        {{else}}
+        <div class="shop-empty">Aucun article ne correspond dans ce rayon.</div>
+        {{/each}}
+        {{/if}}
+      </div>
+    </section>
+
+    <!-- COLONNE DROITE : PANIER -->
+    <aside class="shop-cart-pane">
+      <div class="shop-cart-head">
+        <h3><i class="fas fa-shopping-bag"></i> Panier</h3>
+        {{#if cart.length}}
+        <a class="shop-cart-clear" title="Vider le panier"><i class="fas fa-broom"></i> Vider</a>
+        {{/if}}
+      </div>
+
+      <div class="shop-cart-scroll">
+        {{#each cart as |ci|}}
+        <div class="shop-cart-row">
+          <div class="shop-cart-info">
+            <strong>{{ci.name}}</strong>
+            <small>{{ci.unitPrice}} T × {{ci.qty}} = <b>{{ci.lineTotal}} T</b>{{#if (gt ci.encombrement 0)}} • Enc. {{ci.encombrement}}{{/if}}</small>
+          </div>
+          <div class="shop-cart-controls">
+            <button type="button" class="cc-step-btn shop-cart-dec" data-index="{{ci.index}}">−</button>
+            <span>{{ci.qty}}</span>
+            <button type="button" class="cc-step-btn shop-cart-inc" data-index="{{ci.index}}">+</button>
+            <a class="shop-cart-remove" data-index="{{ci.index}}" title="Retirer"><i class="fas fa-trash"></i></a>
+          </div>
+        </div>
+        {{else}}
+        <div class="shop-empty">Votre panier est vide.<br/>Sélectionnez des articles dans les rayons à gauche.</div>
+        {{/each}}
+      </div>
+
+      <div class="shop-cart-footer">
+        <div class="shop-total-line">
+          <span>Total panier :</span>
+          <strong>{{cartTotal}} taels</strong>
+        </div>
+        {{#if bagageSurcharge}}
+        <div class="shop-warn-line">
+          <i class="fas fa-exclamation-triangle"></i> Attention : surcharge Bagage ({{bagageAfter}} / {{actorBagageMax}})
+        </div>
+        {{/if}}
+        <button type="button" class="shop-checkout-btn" {{#unless canCheckout}}disabled{{/unless}}>
+          <i class="fas fa-check-circle"></i> Confirmer les achats
+        </button>
+      </div>
+    </aside>
+
+  </div>
+</div>

@@ -21,6 +21,14 @@ export class PersonnageData extends foundry.abstract.TypeDataModel {
       
       taels: new NumberField({ initial: 0, min: 0, integer: true }),
       astres: new NumberField({ initial: 0, min: 0, integer: true }),
+      culture: new StringField({ initial: "" }),
+      logidroide: new SchemaField({
+        armature: new StringField({ initial: "" }),
+        fonction: new StringField({ initial: "" }),
+        memoire: new ArrayField(new BooleanField({ initial: false }), {
+          initial: () => Array(18).fill(false)
+        })
+      }),
       
 attributs: new SchemaField({
         caractere: creerAttribut(),
@@ -136,6 +144,7 @@ export class VehiculeData extends foundry.abstract.TypeDataModel {
       maniabilite: new NumberField({ initial: 10, min: 0, integer: true }),
       poids: new NumberField({ initial: 0, min: 0 }), // En kilogrammes ou tonnes
       valeur: new NumberField({ initial: 0, min: 0, integer: true }),
+      emplacementsComposants: new NumberField({ initial: 0, min: 0, max: 12, integer: true }),
       
       // Un petit tableau manuel simple (comme pour les PNJ) si le véhicule est armé
       armesVehicule: new ArrayField(new SchemaField({

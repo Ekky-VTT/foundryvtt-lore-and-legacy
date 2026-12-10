@@ -16,9 +16,9 @@
         .vehicle-stat-box.primary input { width: 35px; background: white; color: black; border-radius: 2px; }
         .vehicle-stat-box .hp-row { display: flex; align-items: center; justify-content: center; gap: 3px; }
         
-        .vehicule-weapons, .vehicule-cargo { margin-top: 10px; border: 1px solid #c19a5b; background: rgba(0,0,0,0.05); padding: 8px; border-radius: 3px; flex: 0 0 auto; }
+        .vehicule-weapons, .vehicule-composants, .vehicule-cargo { margin-top: 10px; border: 1px solid #c19a5b; background: rgba(0,0,0,0.05); padding: 8px; border-radius: 3px; flex: 0 0 auto; }
         .vehicule-header-panel { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #c19a5b; }
-        .vehicule-header-panel h3 { margin: 0; color: #0e3a47; font-size: 14px; font-weight: bold; }
+        .vehicule-header-panel h3 { margin: 0; color: #0e3a47; font-size: 14px; font-weight: bold; border-bottom: none; }
         .vehicule-arme-add { font-size: 18px; font-weight: bold; color: #0e3a47; cursor: pointer; }
         .vehicule-arme-row { display: flex; align-items: center; gap: 5px; padding: 5px 0; border-bottom: 1px dotted #ccc; }
         .vehicule-arme-row input { border: 1px solid #ccc; padding: 2px; }
@@ -27,11 +27,11 @@
         .cargo-status.cargo-overflow { color: #b32424; text-shadow: 0 0 3px rgba(179,36,36,0.3); }
         .cargo-status.cargo-ok { color: #2a7b36; }
         
-        .vehicule-cargo .items-list { max-height: 150px; overflow-y: auto; }
-        .vehicule-cargo .items-list .item { display: flex; align-items: center; gap: 8px; padding: 4px; border-bottom: 1px dotted #ccc; }
-        .vehicule-cargo .items-list .item img { width: 24px; height: 24px; border-radius: 3px; }
-        .vehicule-cargo .items-list .item .name { flex: 2; font-weight: bold; font-size: 13px; color: #0e3a47; }
-        .vehicule-cargo .items-list .item .stat { flex: 0.5; text-align: center; font-size: 11px; color: #555; font-weight: bold; }
+        .vehicule-cargo .items-list, .vehicule-composants .items-list { max-height: 150px; overflow-y: auto; }
+        .vehicule-cargo .items-list .item, .vehicule-composants .items-list .item { display: flex; align-items: center; gap: 8px; padding: 4px; border-bottom: 1px dotted #ccc; }
+        .vehicule-cargo .items-list .item img, .vehicule-composants .items-list .item img { width: 24px; height: 24px; border-radius: 3px; }
+        .vehicule-cargo .items-list .item .name, .vehicule-composants .items-list .item .name { flex: 2; font-weight: bold; font-size: 13px; color: #0e3a47; }
+        .vehicule-cargo .items-list .item .stat, .vehicule-composants .items-list .item .stat { flex: 0.5; text-align: center; font-size: 11px; color: #555; font-weight: bold; }
 
         /* LE HACK CSS POUR L'ÉDITEUR */
         .lore-editor-fix { flex: 1 1 auto; display: flex; flex-direction: column; width: 100%; min-height: 200px; margin-top: 10px; }
@@ -47,9 +47,12 @@
         <img src="{{actor.img}}" data-edit="img" title="{{actor.name}}"/>
         <div style="flex: 1; display: flex; flex-direction: column; justify-content: center;">
             <input class="vehicle-title" name="name" type="text" value="{{actor.name}}" placeholder="Nom du Véhicule"/>
-            <div class="vehicle-meta">
-                <label>Valeur : <input type="number" name="system.valeur" value="{{system.valeur}}" style="width: 60px; text-align: center; border: 1px solid #ccc;"/> Taels</label>
-                <label>Poids : <input type="number" name="system.poids" value="{{system.poids}}" style="width: 60px; text-align: center; border: 1px solid #ccc;"/> kg</label>
+            <div class="vehicle-meta" style="flex-wrap: wrap;">
+                <label>Valeur : <input type="number" name="system.valeur" value="{{system.valeur}}" style="width: 80px; text-align: center; border: 1px solid #ccc;"/> Taels</label>
+                <label>Poids : <input type="number" name="system.poids" value="{{system.poids}}" style="width: 80px; text-align: center; border: 1px solid #ccc;"/> kg</label>
+                {{#if isGM}}
+                <label title="Nombre d'emplacements de Composants (0 = masque la section Composants)">Empl. comp. : <input type="number" name="system.emplacementsComposants" value="{{system.emplacementsComposants}}" min="0" max="12" style="width: 42px; text-align: center; border: 1px solid #ccc;"/></label>
+                {{/if}}
             </div>
         </div>
     </header>
@@ -102,12 +105,43 @@
         </div>
     </section>
 
+    <!-- COMPOSANTS INSTALLÉS (Affiché uniquement si le véhicule possède des emplacements) -->
+    {{#if afficherComposants}}
+    <section class="vehicule-composants">
+        <div class="vehicule-header-panel">
+            <h3>COMPOSANTS INSTALLÉS</h3>
+            <span class="cargo-status {{#if composantsSurcharge}}cargo-overflow{{else}}cargo-ok{{/if}}">
+                Emplacements : {{composants.length}} / {{emplacementsComposantsMax}}
+            </span>
+        </div>
+        <div class="items-list">
+            {{#each composants as |comp|}}
+            <div class="item flexrow" data-item-id="{{comp._id}}" title="{{comp.system.effet}}">
+                <img src="{{comp.img}}"/>
+                <span class="name">{{comp.name}}</span>
+                <span class="stat" style="flex: 1.5; text-align: left; font-weight: normal;">{{comp.system.effet}}</span>
+                <label style="flex: 0 0 auto; display: flex; align-items: center; gap: 3px; font-size: 11px; margin: 0;" title="Composant actif">
+                    <input type="checkbox" class="inline-checkbox" data-field="equipe" {{checked comp.system.equipe}} />
+                    Actif
+                </label>
+                <div style="flex: 0.5; text-align: center; white-space: nowrap;">
+                    <a class="item-edit" title="Modifier le composant"><i class="fas fa-edit" style="color: #0e3a47;"></i></a>
+                    <a class="item-delete" title="Retirer le composant"><i class="fas fa-trash" style="color: #b32424; margin-left: 8px;"></i></a>
+                </div>
+            </div>
+            {{else}}
+            <p style="text-align: center; color: #888; font-style: italic; margin: 5px 0;">Aucun composant installé. Glissez-déposez un objet de type Composant ici.</p>
+            {{/each}}
+        </div>
+    </section>
+    {{/if}}
+
     <!-- SOUTE & CARGAISON (Drag & Drop interactif) -->
     <section class="vehicule-cargo">
         <div class="vehicule-header-panel">
             <h3>SOUTE & CARGAISON</h3>
             <span class="cargo-status {{#if surcharge}}cargo-overflow{{else}}cargo-ok{{/if}}">
-                Charge Actuelle : {{chargeActuelle}} / {{system.bagage}}
+                Charge Actuelle : {{chargeActuelle}} / {{bagageMaxEffectif}}
             </span>
         </div>
         <div class="items-list">

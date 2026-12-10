@@ -58,6 +58,33 @@
             <label style="font-weight: bold; white-space: nowrap;">Effets & Protections :</label>
             <input type="text" name="system.effet" value="{{system.effet}}" placeholder="Ex: +2 Magique, Résistance Mentale +1, Froid..." style="flex: 1; border: 1px solid #ccc; padding: 2px 5px;"/>
         </div>
+
+        <!-- ENCHANTEMENT D'ARMURE (Armures & Boucliers uniquement, hors Accessoires) -->
+        {{#unless (eq system.type "accessoire")}}
+        <div style="flex: 0 0 auto; background: rgba(0,0,0,0.04); border: 1px solid #c19a5b; border-radius: 3px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;">
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <label style="font-weight: bold; color: #4a2c66;"><i class="fas fa-magic"></i> Enchantement :</label>
+                <select name="system.enchantement" style="min-width: 220px; border: 1px solid #4a2c66; border-radius: 3px;" {{#unless editable}}disabled{{/unless}}>
+                    <option value="" {{#if (eq system.enchantement "")}}selected{{/if}}>Aucun (Armure standard)</option>
+                    {{#each enchantementsArmures as |ench|}}
+                    <option value="{{ench.key}}" {{#if (eq ../system.enchantement ench.key)}}selected{{/if}}>
+                        {{ench.icon}} {{ench.label}} (Rareté {{ench.rarete}})
+                    </option>
+                    {{/each}}
+                </select>
+                {{#if selectedEnchantementArmure}}
+                <span style="font-size: 11px; font-weight: bold; color: #4a2c66; background: #dfd3eb; border: 1px solid #4a2c66; border-radius: 3px; padding: 1px 6px;">
+                    Coût ×{{selectedEnchantementArmure.rarete}}
+                </span>
+                {{/if}}
+            </div>
+            {{#if selectedEnchantementArmure}}
+            <div style="font-size: 11.5px; color: #2b1840; background: rgba(74, 44, 102, 0.08); border-left: 3px solid #4a2c66; padding: 4px 8px; border-radius: 2px; line-height: 1.35;">
+                <b>{{selectedEnchantementArmure.icon}} {{selectedEnchantementArmure.label}}</b> <em>({{selectedEnchantementArmure.source}})</em> : {{selectedEnchantementArmure.description}}
+            </div>
+            {{/if}}
+        </div>
+        {{/unless}}
         <!-- ZONE DE DESCRIPTION ÉTIRABLE -->
         <div class="form-group lore-editor-fix">
             <label style="font-weight: bold; margin-bottom: 5px; flex: 0 0 auto; color: #0e3a47; border-bottom: 1px solid #c19a5b;">Description & Effets :</label>

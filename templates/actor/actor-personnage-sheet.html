@@ -42,13 +42,23 @@
           </div>
         </div>
 
-        <!-- LIGNE 2 : Affichage du Peuple (Non modifiable, Police blanche) -->
-        <div style="display: flex; align-items: center; gap: 10px; margin-top: 5px;">
-          <label style="font-weight: bold; font-size: 14px; color: white;">Peuple :</label>
+        <!-- LIGNE 2 : Affichage du Peuple et de la Culture (Verrouillés après création, modifiables par le MJ) -->
+        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 5px; padding-right: 95px;">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <label style="font-weight: bold; font-size: 14px; color: white;">Peuple :</label>
+            <input type="text" value="{{actor.peupleNom}}" readonly
+              title="Peuple du personnage (verrouillé après création ; seul le MJ peut le modifier)"
+              placeholder="Aucun"
+              style="width: 155px; border: 1px solid #ccc; background: rgba(0, 0, 0, 0.3); border-radius: 3px; padding: 4px 8px; color: white; font-style: italic; cursor: not-allowed;" />
+          </div>
 
-          <input type="text" value="{{actor.peupleNom}}" readonly title="Glissez un Item de type Peuple pour modifier"
-            placeholder="Aucun"
-            style="width: 200px; border: 1px solid #ccc; background: rgba(0, 0, 0, 0.3); border-radius: 3px; padding: 4px 8px; color: white; font-style: italic; cursor: not-allowed;" />
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <label style="font-weight: bold; font-size: 14px; color: white;">Culture :</label>
+            <input type="text" value="{{actor.cultureNom}}" readonly
+              title="Culture choisie à la création (verrouillée ; seul le MJ peut la modifier en redéposant le Peuple)"
+              placeholder="—"
+              style="width: 175px; border: 1px solid #ccc; background: rgba(0, 0, 0, 0.3); border-radius: 3px; padding: 4px 8px; color: white; font-style: italic; cursor: not-allowed;" />
+          </div>
         </div>
 
       </div>
@@ -405,7 +415,10 @@
 
   <!-- Navigation des Onglets -->
   <nav class="sheet-tabs tabs" data-group="primary"
-    style="flex: 0 0 auto; display: flex; gap: 20px; justify-content: center; border-bottom: 2px solid #c19a5b; margin: 15px 0 10px 0; font-weight: bold; font-size: 16px; color: #0e3a47;">
+    style="flex: 0 0 auto; display: flex; gap: 18px; justify-content: center; border-bottom: 2px solid #c19a5b; margin: 15px 0 10px 0; font-weight: bold; font-size: 15px; color: #0e3a47;">
+    {{#if isLogidroide}}
+    <a class="item" data-tab="armature" style="cursor: pointer; padding-bottom: 5px;">Armature</a>
+    {{/if}}
     <a class="item" data-tab="actions" style="cursor: pointer; padding-bottom: 5px;">Actions & Traits</a>
     <a class="item" data-tab="combat" style="cursor: pointer; padding-bottom: 5px;">Combat</a>
     <a class="item" data-tab="equipement" style="cursor: pointer; padding-bottom: 5px;">Équipement</a>
@@ -415,6 +428,148 @@
 
   <!-- Corps des Onglets (Scrollable) -->
   <section class="sheet-body" style="flex: 1 1 auto; overflow-y: auto; padding-right: 5px;">
+
+    {{#if isLogidroide}}
+    <!-- ONGLET LOGIDROÏDE : ARMATURE, FONCTION, COMPOSANTS & MÉMOIRE -->
+    <div class="tab" data-group="primary" data-tab="armature">
+
+      <!-- 1. ARMATURE -->
+      <section class="section-block logidroide-section">
+        <div class="block-header flexrow" style="justify-content: space-between; align-items: center;">
+          <h2 class="block-title">ARMATURE <span>(Définit les Attributs de départ)</span></h2>
+          {{#unless isGM}}
+          <span class="logidroide-gm-badge" title="Seul le MJ peut modifier l'Armature">
+            <i class="fas fa-lock"></i> MJ uniquement
+          </span>
+          {{/unless}}
+        </div>
+        <div class="logidroide-armature-grid">
+          {{#each logidroideArmatures as |arm|}}
+          <label class="logidroide-choice-card {{#if arm.checked}}is-selected{{/if}} {{#if ../lockLogidroideArmature}}is-locked{{/if}}"
+            title="{{#if ../lockLogidroideArmature}}Modifiable uniquement par le MJ{{else}}Sélectionner l'armature {{arm.label}}{{/if}}">
+            <div class="logidroide-choice-head">
+              <input type="checkbox" class="logidroide-armature-check" data-armature="{{arm.key}}"
+                {{checked arm.checked}} {{#if ../lockLogidroideArmature}}disabled{{/if}} />
+              <span class="logidroide-choice-title">{{arm.label}}</span>
+            </div>
+            <div class="logidroide-choice-sub">{{arm.subtitle}}</div>
+            <div class="logidroide-choice-meta">{{arm.statsSummary}}</div>
+          </label>
+          {{/each}}
+        </div>
+      </section>
+
+      <!-- 2. FONCTION -->
+      <section class="section-block logidroide-section">
+        <div class="block-header flexrow" style="justify-content: space-between; align-items: center;">
+          <h2 class="block-title">FONCTION <span>(Attribue automatiquement les 4 Capacités de départ)</span></h2>
+          {{#unless isGM}}
+          <span class="logidroide-gm-badge" title="Seul le MJ peut modifier la Fonction">
+            <i class="fas fa-lock"></i> MJ uniquement
+          </span>
+          {{/unless}}
+        </div>
+        <div class="logidroide-fonction-grid">
+          {{#each logidroideFonctions as |fn|}}
+          <label class="logidroide-choice-card {{#if fn.checked}}is-selected{{/if}} {{#if ../lockLogidroideFonction}}is-locked{{/if}}"
+            title="{{#if ../lockLogidroideFonction}}Modifiable uniquement par le MJ{{else}}Sélectionner la fonction {{fn.label}}{{/if}}">
+            <div class="logidroide-choice-head">
+              <input type="checkbox" class="logidroide-fonction-check" data-fonction="{{fn.key}}"
+                {{checked fn.checked}} {{#if ../lockLogidroideFonction}}disabled{{/if}} />
+              <span class="logidroide-choice-title">{{fn.label}}</span>
+            </div>
+            <div class="logidroide-choice-meta">{{fn.capacitesSummary}}</div>
+          </label>
+          {{/each}}
+        </div>
+      </section>
+
+      <!-- 3. COMPOSANTS -->
+      <section class="section-block logidroide-section">
+        <div class="block-header flexrow" style="justify-content: space-between; align-items: center;">
+          <h2 class="block-title">COMPOSANTS <span>(Glissez-déposez des Composants ici)</span></h2>
+          <span class="logidroide-counter">{{logidroideComposants.length}} installé(s)</span>
+        </div>
+
+        {{#if logidroideComposants.length}}
+        <table class="lore-table logidroide-composants-table">
+          <thead>
+            <tr>
+              <th style="text-align: left;">Composant</th>
+              <th style="width: 48px; text-align: center;" title="Actif / Installé">Actif</th>
+              <th style="width: 45px; text-align: center;" title="DD d'installation (Mécanique)">DD</th>
+              <th style="width: 45px; text-align: center;" title="Durabilité">DUR</th>
+              <th style="text-align: left;">Effet</th>
+              <th style="width: 52px; text-align: center;"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {{#each logidroideComposants as |comp|}}
+            <tr class="item" data-item-id="{{comp._id}}" title="{{comp.effetTooltip}}">
+              <td style="font-weight: bold;">{{comp.name}}</td>
+              <td style="text-align: center;">
+                <input type="checkbox" class="inline-checkbox" data-field="equipe" {{checked comp.system.equipe}}
+                  title="Activer / Désactiver les effets de ce composant" />
+              </td>
+              <td style="text-align: center;">{{comp.system.ddInstallation}}</td>
+              <td style="text-align: center;">{{comp.system.durabilite}}</td>
+              <td style="font-size: 12px;">{{comp.system.effet}}</td>
+              <td style="text-align: center; white-space: nowrap;">
+                <a class="item-edit" title="Éditer le composant" style="margin-right: 6px;"><i class="fas fa-edit"></i></a>
+                <a class="item-delete" title="Retirer le composant"><i class="fas fa-trash"></i></a>
+              </td>
+            </tr>
+            {{/each}}
+          </tbody>
+        </table>
+        {{else}}
+        <div class="logidroide-drop-empty">
+          <i class="fas fa-microchip"></i> Aucun composant installé. Glissez-déposez un objet de type <strong>Composant</strong> depuis le compendium.
+        </div>
+        {{/if}}
+      </section>
+
+      <!-- 4. MÉMOIRE -->
+      <section class="section-block logidroide-section">
+        <div class="block-header flexrow" style="justify-content: space-between; align-items: center;">
+          <h2 class="block-title">MÉMOIRE <span>(9 unités de base + Barrette mémoire)</span></h2>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="logidroide-counter {{#if system.logidroide.memoireSaturee}}is-saturated{{/if}}"
+              title="Unités utilisées / capacité maximale actuelle">
+              {{system.logidroide.memoireUsed}} / {{system.logidroide.memoireMax}}
+            </span>
+            {{#if system.logidroide.memoireSaturee}}
+            <span class="logidroide-saturated-badge" title="Capacité de Mémoire dépassée !">
+              <i class="fas fa-exclamation-triangle"></i> Saturée
+            </span>
+            {{/if}}
+          </div>
+        </div>
+
+        <table class="logidroide-memoire-table">
+          <tbody>
+            <tr class="memoire-row-base" title="Unités de Mémoire de base (1 à 9)">
+              {{#each logidroideMemoireRow1 as |cell|}}
+              <td>
+                <input type="checkbox" class="logidroide-memoire-check" data-index="{{cell.index}}"
+                  {{checked cell.checked}} title="Unité de Mémoire {{cell.label}}" />
+              </td>
+              {{/each}}
+            </tr>
+            <tr class="memoire-row-ext" title="Unités de Mémoire étendues (10 à 18 — Barrette mémoire)">
+              {{#each logidroideMemoireRow2 as |cell|}}
+              <td class="{{#unless cell.unlocked}}memoire-cell-locked{{/unless}}">
+                <input type="checkbox" class="logidroide-memoire-check" data-index="{{cell.index}}"
+                  {{checked cell.checked}} title="Unité de Mémoire {{cell.label}}{{#unless cell.unlocked}} (requiert une Barrette mémoire){{/unless}}" />
+              </td>
+              {{/each}}
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+    </div>
+    {{/if}}
 
     <!-- ONGLET 1 : ACTIONS & TRAITS -->
     <div class="tab" data-group="primary" data-tab="actions">
@@ -445,17 +600,20 @@
             <div class="score-input-wrap" title="Score de la capacité (1 à 15)">
               <label>SCORE :</label>
               <input type="number" class="item-valeur" value="{{capacite.system.valeur}}" min="0" max="15" />
+              {{#if capacite.equipBonusTotal}}
+              <span class="equip-bonus-badge" title="{{capacite.equipBonusTitle}}">{{capacite.equipBonusLabel}}</span>
+              {{/if}}
             </div>
 
             <!-- Case Fortune -->
-            <label class="checkbox-label fortune-label" title="Dé de Fortune (+1D6)">
+            <label class="checkbox-label fortune-label" title="{{capacite.fortuneTitle}}">
               <input type="checkbox" class="inline-checkbox flag-fortune" data-field="fortune" {{checked
                 capacite.displayFortune}} {{#if capacite.lockFortune}}disabled{{/if}} />
               <span>Fort.</span>
             </label>
 
             <!-- Case Adversité -->
-            <label class="checkbox-label adversite-label" title="Dé d'Adversité (-1D6)">
+            <label class="checkbox-label adversite-label" title="{{capacite.adversiteTitle}}">
               <input type="checkbox" class="inline-checkbox flag-adversite" data-field="adversite" {{checked
                 capacite.displayAdversite}} {{#if capacite.lockAdversite}}disabled{{/if}} />
               <span>Adv.</span>
@@ -469,52 +627,81 @@
         </div>
       </section>
 
-      <!-- BLOC TRAITS -->
-      <section class="section-block traits-block">
-        <div class="block-header flexrow">
-          <h2 class="block-title">TRAITS</h2>
-        </div>
+      <!-- BLOCS TRAITS (2/3) & ATOUTS (1/3) -->
+      <div class="traits-atouts-grid">
 
-        <div class="traits-list">
-          {{#each traits as |trait id|}}
-          <div class="trait-row item flexrow" data-item-id="{{trait._id}}">
-
-            <!-- Icône purement décorative -->
-            <div class="trait-icon"><i class="fas fa-fingerprint"></i></div>
-
-            <!-- Nom du Trait -->
-            <span class="item-name" title="{{trait.system.description}}">{{trait.name}}</span>
-
-            <!-- Condition pour afficher la case "Soigné" -->
-            {{#if trait.system.soignable}}
-            <label class="checkbox-label" title="Effets négatifs annulés (Cellule de soutien ou Atout)">
-              <input type="checkbox" class="inline-checkbox" data-field="soigne" {{checked trait.system.soigne}} />
-              <span>Soigné</span>
-            </label>
-            {{else}}
-            <!-- Si non soignable, on met un petit badge visuel à la place -->
-            <span
-              style="font-size: 10px; color: #b32424; font-weight: bold; border: 1px solid #b32424; padding: 2px 4px; border-radius: 3px; margin-right: 10px;"
-              title="Ce trait ne peut pas être soigné">Permanent</span>
-            {{/if}}
-
-            <!-- BOUTON SUPPRIMER OU BADGE RACIAL -->
-            {{#if trait.flags.[lore-and-legacy].isRacialTrait}}
-            <span
-              style="font-size: 10px; font-style: italic; color: #aaa; background: rgba(0,0,0,0.2); padding: 2px 6px; border-radius: 3px;"
-              title="Ce trait est imposé par votre Peuple et ne peut être supprimé.">
-              (Peuple)
-            </span>
-            {{else}}
-            <a class="item-delete" title="Supprimer le Trait"><i class="fas fa-trash"></i></a>
-            {{/if}}
-
+        <!-- BLOC TRAITS -->
+        <section class="section-block traits-block">
+          <div class="block-header flexrow">
+            <h2 class="block-title">TRAITS</h2>
           </div>
-          {{else}}
-          <p class="empty-notice">Aucun trait. Glissez-déposez un Trait.</p>
-          {{/each}}
-        </div>
-      </section>
+
+          <div class="traits-list">
+            {{#each traits as |trait id|}}
+            <div class="trait-row item flexrow" data-item-id="{{trait._id}}">
+
+              <!-- Icône purement décorative -->
+              <div class="trait-icon"><i class="fas fa-fingerprint"></i></div>
+
+              <!-- Nom du Trait -->
+              <span class="item-name" title="{{trait.plainDescription}}">{{trait.name}}</span>
+
+              <!-- Condition pour afficher la case "Soigné" -->
+              {{#if trait.system.soignable}}
+              <label class="checkbox-label trait-compact-control" title="Effets négatifs annulés (Cellule de soutien ou Atout)">
+                <input type="checkbox" class="inline-checkbox" data-field="soigne" {{checked trait.system.soigne}} />
+                <span>Soigné</span>
+              </label>
+              {{else}}
+              <!-- Si non soignable, on met un petit badge visuel à la place -->
+              <span class="trait-badge-permanent" title="Ce trait ne peut pas être soigné">Permanent</span>
+              {{/if}}
+
+              <!-- BOUTON SUPPRIMER OU BADGE RACIAL -->
+              {{#if trait.flags.[lore-and-legacy].isRacialTrait}}
+              <span class="trait-badge-peuple" title="Ce trait est imposé par votre Peuple et ne peut être supprimé.">(Peuple)</span>
+              {{else}}
+              <a class="item-delete" title="Supprimer le Trait"><i class="fas fa-trash"></i></a>
+              {{/if}}
+
+            </div>
+            {{else}}
+            <p class="empty-notice">Aucun trait. Glissez-déposez un Trait.</p>
+            {{/each}}
+          </div>
+        </section>
+
+        <!-- BLOC ATOUTS -->
+        <section class="section-block atouts-block">
+          <div class="block-header flexrow">
+            <h2 class="block-title">ATOUTS</h2>
+            <span class="atouts-slots-badge {{#if system.atoutsSlots.libres}}has-free{{/if}}" title="{{system.atoutsSlots.tooltip}}">
+              {{system.atoutsSlots.libres}} / {{system.atoutsSlots.max}}
+            </span>
+          </div>
+
+          {{#if system.atoutsSlots.detailsLibres.length}}
+          <div class="atouts-slots-summary" title="{{system.atoutsSlots.tooltip}}">
+            <span class="atouts-slots-label">Libres :</span>
+            {{#each system.atoutsSlots.detailsLibres as |slot|}}
+            <span class="atouts-slot-pill" title="{{slot.label}} : {{slot.libres}} emplacement(s) libre(s) sur {{slot.max}} max">{{slot.short}} {{slot.libres}}</span>
+            {{/each}}
+          </div>
+          {{/if}}
+
+          <div class="atouts-list">
+            {{#each atouts as |atout id|}}
+            <div class="atout-row item flexrow" data-item-id="{{atout._id}}">
+              <span class="item-name" title="{{atout.tooltip}}">{{atout.name}}</span>
+              <a class="item-delete" title="Supprimer l'Atout"><i class="fas fa-trash"></i></a>
+            </div>
+            {{else}}
+            <p class="empty-notice">Aucun atout. Glissez un Atout ici.</p>
+            {{/each}}
+          </div>
+        </section>
+
+      </div>
 
     </div> <!-- FIN DE L'ONGLET 1 (C'est la balise qui manquait !) -->
 
@@ -546,8 +733,14 @@
 
           {{#if arme.afficherCategorie}}
           <div
-            style="background: rgba(193, 154, 91, 0.3); padding: 4px 8px; font-weight: bold; font-variant: small-caps; color: #0e3a47; margin-top: 5px; border-radius: 3px;">
-            {{arme.categorieArme}}
+            style="display: flex; justify-content: space-between; align-items: center; background: rgba(193, 154, 91, 0.3); padding: 4px 8px; font-weight: bold; font-variant: small-caps; color: #0e3a47; margin-top: 5px; border-radius: 3px;">
+            <span>{{arme.categorieArme}}</span>
+            {{#if arme.canSwapHands}}
+            <a class="weapon-swap-hands" title="Inverser l'Arme Principale et l'Arme Secondaire"
+              style="font-size: 11px; font-variant: normal; font-weight: bold; color: #0e3a47; cursor: pointer; padding: 1px 6px; border: 1px solid #c19a5b; border-radius: 3px; background: rgba(255,255,255,0.65);">
+              <i class="fas fa-exchange-alt"></i> Inverser les mains
+            </a>
+            {{/if}}
           </div>
           {{/if}}
 
@@ -567,6 +760,20 @@
               <span>{{arme.name}}</span>
               {{/if}}
 
+              {{#if arme.enchantementLabel}}
+              <span title="{{arme.enchantementTitle}}"
+                style="font-size: 10.5px; font-weight: bold; color: #2b1840; background: #dfd3eb; border: 1px solid #4a2c66; border-radius: 10px; padding: 1px 6px; white-space: nowrap;">
+                {{arme.enchantementIcon}} {{arme.enchantementLabel}}
+              </span>
+              {{/if}}
+
+              {{#if arme.ambidextreFreeOffhand}}
+              <span title="Trait Ambidextre (Compagnon p. 41) : permet une 2e attaque gratuite par tour avec cette arme de main secondaire (1M uniquement)"
+                style="font-size: 10px; font-weight: bold; color: #1d5c28; background: #dff2e2; border: 1px solid #2a7b36; border-radius: 10px; padding: 1px 6px; white-space: nowrap;">
+                ⚔️ 2e attaque gratuite
+              </span>
+              {{/if}}
+
               {{#if arme.system.munitionsMax}}
               <div
                 style="display: flex; gap: 5px; align-items: center; font-size: 11px; margin-left: auto; padding-right: 5px;">
@@ -584,8 +791,12 @@
             </div>
 
             <div style="flex: 1; text-align: center;">
+              {{#if arme.isAdamantin}}
+              <input type="checkbox" disabled title="Adamantin : cette arme ne peut pas être endommagée" style="cursor: not-allowed; opacity: 0.5;" />
+              {{else}}
               <input type="checkbox" class="inline-checkbox" data-field="endommage" {{checked arme.system.endommage}}
                 title="Arme endommagée" />
+              {{/if}}
             </div>
 
             <div style="flex: 0.7; text-align: center;">
@@ -604,7 +815,7 @@
 
             <div style="flex: 0.5; text-align: center;">
               <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
-              <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le Trait"
+              <a class="item-edit" data-item-id="{{this._id}}" title="Modifier l'arme"
                 style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
               <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'arme"
                 style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
@@ -644,10 +855,16 @@
 
           <div class="item flexrow" data-item-id="{{armure._id}}"
             style="padding: 5px; border-bottom: 1px dotted #ccc; align-items: center;">
-            <div style="flex: 3; font-weight: bold; display: flex; align-items: center; gap: 8px;">
+            <div style="flex: 3; font-weight: bold; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
               <img src="{{armure.img}}" style="width: 24px; height: 24px; border-radius: 3px;" />
               <span>{{armure.name}} {{#if armure.system.equipe}}<span
                   style="font-size: 10px; color: #b32424;">(Équipé)</span>{{/if}}</span>
+              {{#if armure.enchantementLabel}}
+              <span title="{{armure.enchantementTitle}}"
+                style="font-size: 10.5px; font-weight: bold; color: #2b1840; background: #dfd3eb; border: 1px solid #4a2c66; border-radius: 10px; padding: 1px 6px; white-space: nowrap;">
+                {{armure.enchantementIcon}} {{armure.enchantementLabel}}
+              </span>
+              {{/if}}
             </div>
             <div style="flex: 0.5; text-align: center;">
               <input type="checkbox" class="inline-checkbox" data-field="equipe" {{checked armure.system.equipe}}
@@ -661,9 +878,9 @@
             <div style="flex: 0.5; text-align: center;">{{armure.system.encombrement}}</div>
             <div style="flex: 0.5; text-align: center;">
               <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
-              <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le Trait"
+              <a class="item-edit" data-item-id="{{this._id}}" title="Modifier l'armure"
                 style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
-              <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'arme"
+              <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'armure"
                 style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
             </div>
           </div>
@@ -759,9 +976,9 @@
               {{/if}}
               <div style="flex: 0.5; text-align: center;">
                 <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
-                <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le Trait"
+                <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le consommable"
                   style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
-                <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'arme"
+                <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer le consommable"
                   style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
               </div>
             </div>
@@ -789,9 +1006,9 @@
                   class="fas fa-wrench"></i></a>
               <div style="flex: 0.5; text-align: center;">
                 <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
-                <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le Trait"
+                <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le matériel"
                   style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
-                <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'arme"
+                <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer le matériel"
                   style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
               </div>
             </div>
@@ -816,6 +1033,7 @@
           <div class="items-header flexrow"
             style="font-weight: bold; padding: 5px; border-bottom: 2px solid #c19a5b; font-size: 12px; background: rgba(0,0,0,0.05); align-items: center;">
             <div style="flex: 3;">Nom</div>
+            <div style="flex: 0.6; text-align: center;" title="Équiper / Activer l'effet">Équipé</div>
             <div style="flex: 0.5; text-align: center;" title="Encombrement">Enc.</div>
             <div style="flex: 0.5; text-align: center;"><i class="fas fa-cog"></i></div>
           </div>
@@ -823,19 +1041,20 @@
           {{#each divers as |objet id|}}
           <div class="item flexrow" data-item-id="{{objet._id}}"
             style="padding: 5px; border-bottom: 1px dotted #ccc; align-items: center;">
-            <div style="flex: 3; font-weight: bold; display: flex; align-items: center; gap: 8px;">
+            <div style="flex: 3; font-weight: bold; display: flex; align-items: center; gap: 8px;" title="{{objet.effetTooltip}}">
               <img src="{{objet.img}}" style="width: 24px; height: 24px; border-radius: 3px;" />
               <span>{{objet.name}}</span>
             </div>
+            <div style="flex: 0.6; text-align: center;">
+              <input type="checkbox" class="inline-checkbox" data-field="equipe" {{checked objet.system.equipe}} title="Équiper / Activer l'effet" />
+            </div>
             <div style="flex: 0.5; text-align: center;">{{objet.system.encombrement}}</div>
             <div style="flex: 0.5; text-align: center;">
-              <div style="flex: 0.5; text-align: center;">
-                <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
-                <a class="item-edit" data-item-id="{{this._id}}" title="Modifier le Trait"
-                  style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
-                <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'arme"
-                  style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
-              </div>
+              <!-- Bouton d'édition (Crayon) + bouton de suppression (corbeille)-->
+              <a class="item-edit" data-item-id="{{this._id}}" title="Modifier l'objet"
+                style="color: #0e3a47; cursor: pointer; margin-right: 8px;"><i class="fas fa-edit"></i></a>
+              <a class="item-delete" data-item-id="{{this._id}}" title="Supprimer l'objet"
+                style="color: #b32424; cursor: pointer;"><i class="fas fa-trash"></i></a>
             </div>
           </div>
           {{else}}
@@ -867,14 +1086,17 @@
             style="padding: 5px; border-bottom: 1px dotted #ccc; align-items: center;">
             <div style="flex: 3; font-weight: bold; display: flex; align-items: center; gap: 8px;">
               <img src="{{sortilege.img}}" style="width: 24px; height: 24px; border-radius: 3px;" />
-              <span>{{sortilege.name}}</span>
+              <a class="sortilege-roll" title="{{#if (eq sortilege.system.typeMagie 'rituelle')}}Ouvrir la fenêtre de Rituel (Magie Rituelle){{else}}Lancer le sortilège{{/if}}" style="cursor: pointer; color: #0e3a47;">{{sortilege.name}}</a>
+              {{#if (eq sortilege.system.typeMagie "rituelle")}}
+              <span style="font-size: 10px; background: #4a2c66; color: #f6e7c8; padding: 1px 5px; border-radius: 3px; font-weight: bold;" title="Magie Rituelle : {{sortilege.system.participantsRecommandes}} participants recommandés ({{sortilege.system.coutParParticipant}} PM/pers.)">RITUEL</span>
+              {{/if}}
             </div>
-            <div style="flex: 1; text-align: center; font-weight: bold; color: #0e3a47;">
+            <div style="flex: 1; text-align: center; font-weight: bold; color: #0e3a47;" title="{{#if (eq sortilege.system.typeMagie 'rituelle')}}{{sortilege.system.participantsRecommandes}} participants × {{sortilege.system.coutParParticipant}} PM = {{sortilege.system.coutTotal}} PM{{/if}}">
               {{#if (eq sortilege.system.typeMagie
               "rituelle")}}{{sortilege.system.coutTotal}}{{else}}{{sortilege.system.coutPM}}{{/if}}
             </div>
             <div style="flex: 0.7; text-align: center;">
-              <button type="button" class="sortilege-roll roll-button" title="Lancer avec Sorcellerie">
+              <button type="button" class="sortilege-roll roll-button" title="{{#if (eq sortilege.system.typeMagie 'rituelle')}}Lancer le Rituel{{else}}Lancer avec Sorcellerie{{/if}}">
                 <i class="fas fa-wand-magic-sparkles"></i>
               </button>
             </div>

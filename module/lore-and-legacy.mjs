@@ -2,8 +2,12 @@ import { LoreAndLegacyActor } from "./documents/actor.mjs";
 import { LoreAndLegacyActorSheet, LoreAndLegacyPNJSheet, LoreAndLegacyVehiculeSheet } from "./sheets/actor-sheet.mjs";
 import { LoreAndLegacyItemSheet } from "./sheets/item-sheet.mjs"; // fiche des Traits
 import { PersonnageData, PNJData, VehiculeData } from "./data/actor-data.mjs";
-import { CapaciteData, SortilegeData, TraitData, TraitSpecialData, PouvoirData, PeupleData  } from "./data/item-data.mjs"; 
+import { AtoutData, CapaciteData, SortilegeData, TraitData, TraitSpecialData, PouvoirData, PeupleData } from "./data/item-data.mjs"; 
 import { EquipementBaseData, ArmeData, ArmureData, ConsommableData, ArcanotechData, MaterielData, ComposantData, InvocationData } from "./data/item-data.mjs";
+import { PEUPLES_OPTIONNELS, detectPeupleOptionnelKey, isPeupleOptionnelUnlocked, isLogidroideCreationComposant } from "./config/peuples-config.mjs";
+import { LoreAndLegacyCharacterCreator } from "./apps/character-creator.mjs";
+import { LoreAndLegacyShop } from "./apps/shop.mjs";
+import { getEnchantementArme, applyWeaponEnchantmentOnTarget, hasEquippedArmorEnchantment } from "./config/enchantements-config.mjs";
 
 Hooks.once("init", async function() {
   console.log("Lore & Legacy | Initialisation du système Lore & Legacy");
@@ -12,6 +16,7 @@ Hooks.once("init", async function() {
   CONFIG.Actor.dataModels.personnage = PersonnageData;
   CONFIG.Actor.dataModels.pnj = PNJData;
   CONFIG.Actor.dataModels.vehicule = VehiculeData;
+  CONFIG.Item.dataModels.atout = AtoutData;
   CONFIG.Item.dataModels.capacite = CapaciteData;
   CONFIG.Item.dataModels.sortilege = SortilegeData;
   CONFIG.Item.dataModels.trait = TraitData; 
@@ -84,6 +89,204 @@ Hooks.once("init", async function() {
     decimals: 1
   };
 
+  // 5.2. OPTIONS MJ : ACTIVATION DES 4 NOUVEAUX PEUPLES (CACHÉS PAR DÉFAUT)
+  const refreshPeuplesCompendium = () => {
+    const pack = game.packs?.get("lore-and-legacy.peuples");
+    if (pack?.apps?.length) {
+      pack.apps.forEach(app => app.render?.(false));
+    }
+  };
+
+  for (const cfg of Object.values(PEUPLES_OPTIONNELS)) {
+    game.settings.register("lore-and-legacy", cfg.settingKey, {
+      name: cfg.settingName,
+      hint: cfg.settingHint,
+      scope: "world",
+      config: true,
+      type: Boolean,
+      default: false,
+      onChange: refreshPeuplesCompendium
+    });
+  }
+
+  // 5.3. OPTION MJ : VISIBILITÉ DU GÉNÉRATEUR DE FRANC-LANCIER POUR LES JOUEURS
+  game.settings.register("lore-and-legacy", "autoriserGenerateurJoueurs", {
+    name: "Afficher le Générateur de Franc-Lancier aux joueurs",
+    hint: "Rend le bouton « Créer un Franc-Lancier » visible dans l'en-tête de l'onglet Acteurs pour les joueurs (toujours visible pour le MJ).",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: () => {
+      ui.actors?.render?.(false);
+    }
+  });
+
+  // 5.4. OPTIONS MJ : LE RELAIS DES FRANCS-LANCIERS
+  const refreshShopUI = () => {
+    ui.compendium?.render?.(false);
+    ui.controls?.render?.(true);
+    const openShop = Object.values(ui.windows || {}).find(w => w instanceof LoreAndLegacyShop);
+    if (openShop) openShop.render(false);
+  };
+
+  game.settings.register("lore-and-legacy", "ouvrirBoutiqueJoueurs", {
+    name: "Ouvrir Le Relais des Francs-Lanciers aux joueurs",
+    hint: "Rend les boutons d'accès au Relais des Francs-Lanciers visibles pour les joueurs dans la barre d'outils de gauche et dans l'en-tête des Compendiums (toujours visible pour le MJ).",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: refreshShopUI
+  });
+
+  game.settings.register("lore-and-legacy", "boutiqueAutoriserArcanotech", {
+    name: "Relais des Francs-Lanciers : afficher le rayon Arcanotech",
+    hint: "Autorise l'affichage du rayon Arcanotech dans Le Relais des Francs-Lanciers pour les joueurs.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false,
+    onChange: refreshShopUI
+  });
+
+  game.settings.register("lore-and-legacy", "boutiqueModificateurPrix", {
+    name: "Relais des Francs-Lanciers : modificateur de prix (%)",
+    hint: "Ajustement global en pourcentage appliqué aux prix du Relais des Francs-Lanciers (ex : -10 pour -10 %, 20 pour +20 %).",
+    scope: "world",
+    config: true,
+    type: Number,
+    default: 0,
+    onChange: refreshShopUI
+  });
+
+  // Exposition d'une API simple (pratique aussi pour les macros)
+  game.loreAndLegacy = {
+    openCharacterCreator: () => {
+      const existing = Object.values(ui.windows || {}).find(w => w instanceof LoreAndLegacyCharacterCreator);
+      if (existing) {
+        existing.bringToTop();
+        return existing;
+      }
+      const app = new LoreAndLegacyCharacterCreator();
+      app.render(true);
+      return app;
+    },
+    openShop: (actor = null) => {
+      const isGM = Boolean(game.user?.isGM);
+      let openForPlayers = false;
+      try {
+        openForPlayers = Boolean(game.settings.get("lore-and-legacy", "ouvrirBoutiqueJoueurs"));
+      } catch (_e) {
+        openForPlayers = false;
+      }
+      if (!isGM && !openForPlayers) {
+        ui.notifications.warn("Le Relais des Francs-Lanciers est actuellement fermé par le MJ.");
+        return null;
+      }
+      const existing = Object.values(ui.windows || {}).find(w => w instanceof LoreAndLegacyShop);
+      if (existing) {
+        if (actor?.id) existing.state.actorId = actor.id;
+        existing.render(true);
+        existing.bringToTop();
+        return existing;
+      }
+      const app = new LoreAndLegacyShop({ actor });
+      app.render(true);
+      return app;
+    }
+  };
+
+});
+
+/**
+ * Déduit un coût en PM sur un acteur (avec report automatique sur PV / RDC en cas de déficit).
+ * @param {Actor} actor
+ * @param {number} costPM
+ * @returns {Promise<{pmSpent: number, pvSpent: number, rdcSpent: number, summary: string}>}
+ */
+async function applyRitualPMDeduction(actor, costPM) {
+  const cost = Math.max(0, Number(costPM) || 0);
+  const currentPM = Number(actor.system.secondaires?.pm?.value || 0);
+  const currentPV = Number(actor.system.secondaires?.pv?.value || 0);
+  const currentRDC = Number(actor.system.secondaires?.rdc?.value || 0);
+
+  if (cost <= currentPM) {
+    await actor.update({ "system.secondaires.pm.value": currentPM - cost });
+    return { pmSpent: cost, pvSpent: 0, rdcSpent: 0, summary: `${cost} PM` };
+  }
+
+  const deficit = cost - currentPM;
+  let newPV = currentPV;
+  let newRDC = currentRDC;
+  let pvSpent = 0;
+  let rdcSpent = 0;
+
+  if (deficit <= currentPV) {
+    newPV = currentPV - deficit;
+    pvSpent = deficit;
+  } else {
+    pvSpent = currentPV;
+    const deficitRDC = deficit - currentPV;
+    newPV = 0;
+    rdcSpent = Math.min(currentRDC, deficitRDC);
+    newRDC = Math.max(0, currentRDC - deficitRDC);
+  }
+
+  await actor.update({
+    "system.secondaires.pm.value": 0,
+    "system.secondaires.pv.value": newPV,
+    "system.secondaires.rdc.value": newRDC
+  });
+
+  const parts = [`${currentPM} PM`];
+  if (pvSpent > 0) parts.push(`${pvSpent} PV`);
+  if (rdcSpent > 0) parts.push(`${rdcSpent} RDC`);
+  return { pmSpent: currentPM, pvSpent, rdcSpent, summary: parts.join(" + ") };
+}
+
+Hooks.once("ready", () => {
+  if (!game.socket) return;
+
+  game.socket.on("system.lore-and-legacy", async (payload) => {
+    if (!payload || !payload.type) return;
+
+    // 1. Déduction des PM des autres participants exécutée une seule fois par le MJ actif
+    if (payload.type === "ritualSpendPM") {
+      const activeGM = game.users.activeGM || game.users.find(u => u.isGM && u.active);
+      if (game.user.isGM && activeGM?.id === game.user.id) {
+        for (const entry of (payload.participants || [])) {
+          const targetActor = game.actors.get(entry.actorId);
+          if (!targetActor || Number(entry.costPM) <= 0) continue;
+          await applyRitualPMDeduction(targetActor, Number(entry.costPM));
+        }
+      }
+
+      // Notification visuelle en direct pour chaque joueur propriétaire d'un participant
+      if (game.user.id !== payload.casterUserId) {
+        for (const entry of (payload.participants || [])) {
+          const targetActor = game.actors.get(entry.actorId);
+          if (targetActor?.isOwner && !game.user.isGM) {
+            ui.notifications.info(
+              `✨ Rituel "${payload.spellName}" lancé par ${payload.casterName} : ${entry.costPM} PM prélevés sur ${targetActor.name}.`
+            );
+          }
+        }
+      }
+    }
+
+    // 2. Notification simple lorsque le MJ a déjà débité les fiches directement
+    if (payload.type === "ritualNotify" && game.user.id !== payload.casterUserId) {
+      for (const entry of (payload.participants || [])) {
+        const targetActor = game.actors.get(entry.actorId);
+        if (targetActor?.isOwner && !game.user.isGM) {
+          ui.notifications.info(
+            `✨ Rituel "${payload.spellName}" lancé par ${payload.casterName} : ${entry.costPM} PM prélevés sur ${targetActor.name}.`
+          );
+        }
+      }
+    }
+  });
 });
 
 Hooks.on("updateActor", async (actor, changed, options, userId) => {
@@ -353,6 +556,55 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
     });
   });
 
+  // 6. Contribution manuelle de PM à un Rituel (fallback si aucun MJ n'était connecté)
+  const ritualPayBtns = html.querySelectorAll(".lnl-ritual-pay-pm");
+  ritualPayBtns.forEach(btn => {
+    btn.addEventListener("click", async event => {
+      event.preventDefault();
+      const button = event.currentTarget;
+      const actor = game.actors.get(button.dataset.actorId);
+      if (!actor?.isOwner) {
+        ui.notifications.warn("Seul le propriétaire de ce personnage ou le MJ peut débiter ses PM.");
+        return;
+      }
+      const costPM = Number(button.dataset.costPm) || 0;
+      const res = await applyRitualPMDeduction(actor, costPM);
+      ui.notifications.info(`✨ ${actor.name} a contribué ${res.summary} au rituel.`);
+      button.disabled = true;
+      button.innerHTML = `<i class="fas fa-check"></i> ${res.summary} débités`;
+    });
+  });
+
+  // 7. Application d'un effet d'Enchantement d'arme sur une cible (Bouton MJ)
+  const applyEnchantBtns = html.querySelectorAll(".lnl-apply-enchant-effect");
+  applyEnchantBtns.forEach(btn => {
+    if (!game.user.isGM) {
+      btn.style.display = "none";
+      return;
+    }
+
+    btn.addEventListener("click", async event => {
+      event.preventDefault();
+      const button = event.currentTarget;
+      const doc = await fromUuid(button.dataset.targetUuid);
+      const targetActor = doc instanceof Actor ? doc : doc?.actor;
+      const enchantKey = button.dataset.enchant;
+      const cfg = getEnchantementArme(enchantKey);
+      if (!targetActor || !cfg) return;
+
+      const effRes = await applyWeaponEnchantmentOnTarget(targetActor, enchantKey);
+      if (effRes.blockedBy) {
+        ui.notifications.info(`🛡️ ${targetActor.name} est protégé par ${effRes.blockedBy} !`);
+        button.disabled = true;
+        button.innerHTML = `<i class="fas fa-shield-alt"></i> Bloqué (${effRes.blockedBy})`;
+      } else if (effRes.applied) {
+        ui.notifications.info(`${cfg.icon} ${cfg.label} appliqué à ${targetActor.name} (${cfg.targetEffect?.label}).`);
+        button.disabled = true;
+        button.innerHTML = `<i class="fas fa-check"></i> ${cfg.label} appliqué`;
+      }
+    });
+  });
+
 });
 
 Hooks.on("preUpdateToken", (tokenDocument, updateData, options, userId) => {
@@ -369,7 +621,8 @@ Hooks.on("preUpdateToken", (tokenDocument, updateData, options, userId) => {
     if (!actor || !actor.system?.status?.etats) return true;
 
     const etats = actor.system.status.etats;
-    const isBlocked = etats.immobilise || etats.paralyse || etats.renverse || etats.horsCombat || etats.inconscient || etats.etatCritique;
+    const antiImmobilisation = hasEquippedArmorEnchantment(actor, "energetique");
+    const isBlocked = (etats.immobilise && !antiImmobilisation) || etats.paralyse || etats.renverse || etats.horsCombat || etats.inconscient || etats.etatCritique;
 
     if (isBlocked) {
       ui.notifications.warn(`Déplacement impossible : ${actor.name} est sous l'effet d'un état bloquant (Immobilisé, Paralysé, Renversé, Inconscient, etc.) !`);
@@ -377,4 +630,211 @@ Hooks.on("preUpdateToken", (tokenDocument, updateData, options, userId) => {
     }
   }
   return true;
+});
+
+// --- MASQUAGE DES PEUPLES OPTIONNELS DANS LE COMPENDIUM (v12–v14) ---
+function filterPeuplesCompendiumDOM(app, htmlOrElement) {
+  const collection = app?.collection || app?.metadata || app?.options?.collection;
+  const packId = typeof collection === "string"
+    ? collection
+    : (collection?.collection || collection?.id || "");
+  if (packId !== "lore-and-legacy.peuples") return;
+
+  const root = htmlOrElement instanceof HTMLElement ? htmlOrElement : htmlOrElement?.[0];
+  if (!root) return;
+
+  const items = root.querySelectorAll("li.directory-item, li.entry");
+  items.forEach((li) => {
+    const labelEl = li.querySelector(".entry-name, .document-name, a");
+    const nameText = labelEl?.textContent || "";
+    const optKey = detectPeupleOptionnelKey(nameText);
+    if (!optKey) return;
+
+    const unlocked = isPeupleOptionnelUnlocked(optKey);
+    if (!unlocked) {
+      if (!game.user.isGM) {
+        li.style.display = "none";
+      } else if (labelEl && !labelEl.querySelector(".lnl-peuple-hidden-tag")) {
+        const badge = document.createElement("span");
+        badge.className = "lnl-peuple-hidden-tag";
+        badge.textContent = " (masqué)";
+        badge.style.cssText = "font-size: 10px; color: #b36224; font-style: italic; font-weight: normal;";
+        labelEl.appendChild(badge);
+      }
+    }
+  });
+}
+
+Hooks.on("renderCompendium", filterPeuplesCompendiumDOM);
+Hooks.on("renderCompendiumApplication", filterPeuplesCompendiumDOM);
+
+// --- BALISE "Base" DANS LE COMPENDIUM COMPOSANTS (CRÉATION LOGIDROÏDE, COMPAGNON P. 30) ---
+function decorateComposantsCompendiumDOM(app, htmlOrElement) {
+  const collection = app?.collection || app?.metadata || app?.options?.collection;
+  const packId = typeof collection === "string"
+    ? collection
+    : (collection?.collection || collection?.id || "");
+  if (packId !== "lore-and-legacy.composants") return;
+
+  const root = htmlOrElement instanceof HTMLElement ? htmlOrElement : htmlOrElement?.[0];
+  if (!root) return;
+
+  const items = root.querySelectorAll("li.directory-item, li.entry");
+  items.forEach((li) => {
+    const labelEl = li.querySelector(".entry-name, .document-name, a");
+    if (!labelEl || labelEl.querySelector(".lnl-composant-base-tag")) return;
+
+    const nameText = labelEl.textContent || "";
+    if (!isLogidroideCreationComposant(nameText)) return;
+
+    const badge = document.createElement("span");
+    badge.className = "lnl-composant-base-tag";
+    badge.textContent = "Base";
+    badge.title = "Disponible à la création d'un Logidroïde (Compagnon p. 30)";
+    badge.style.cssText = [
+      "display: inline-block",
+      "margin-left: 6px",
+      "padding: 1px 5px",
+      "font-size: 10px",
+      "line-height: 1.2",
+      "font-weight: bold",
+      "color: #ffffff",
+      "background: #1f6b4a",
+      "border: 1px solid #144d34",
+      "border-radius: 3px",
+      "vertical-align: middle"
+    ].join("; ");
+    labelEl.appendChild(badge);
+  });
+}
+
+Hooks.on("renderCompendium", decorateComposantsCompendiumDOM);
+Hooks.on("renderCompendiumApplication", decorateComposantsCompendiumDOM);
+
+// --- BOUTON "CRÉER UN FRANC-LANCIER" DANS L'EN-TÊTE DE L'ONGLET ACTEURS (v12–v14) ---
+Hooks.on("renderActorDirectory", (app, htmlOrElement) => {
+  const root = htmlOrElement instanceof HTMLElement ? htmlOrElement : htmlOrElement?.[0];
+  if (!root) return;
+
+  // Supprime un éventuel bouton précédent avant ré-évaluation
+  root.querySelectorAll(".lnl-open-creator-btn").forEach(el => el.remove());
+
+  const isGM = Boolean(game.user?.isGM);
+  let allowedForPlayers = false;
+  try {
+    allowedForPlayers = Boolean(game.settings.get("lore-and-legacy", "autoriserGenerateurJoueurs"));
+  } catch (_e) {
+    allowedForPlayers = false;
+  }
+
+  if (!isGM && (!allowedForPlayers || !Actor.canUserCreate(game.user))) return;
+
+  const header = root.querySelector(".directory-header");
+  if (!header) return;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "lnl-open-creator-btn";
+  btn.innerHTML = `<i class="fas fa-user-plus"></i> Créer un Franc-Lancier`;
+  btn.title = isGM
+    ? "Ouvrir le Générateur de Personnage (visibilité joueurs réglable dans les options du système)"
+    : "Ouvrir l'Assistant de Création de Franc-Lancier";
+  btn.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    game.loreAndLegacy?.openCharacterCreator();
+  });
+
+  const actionsBar = header.querySelector(".header-actions");
+  if (actionsBar && actionsBar.parentElement) {
+    actionsBar.insertAdjacentElement("afterend", btn);
+  } else {
+    header.appendChild(btn);
+  }
+});
+
+// --- BOUTON "LE RELAIS DES FRANCS-LANCIERS" DANS L'EN-TÊTE DU MENU COMPENDIUM (DROITE, v12–v14) ---
+Hooks.on("renderCompendiumDirectory", (app, htmlOrElement) => {
+  const root = htmlOrElement instanceof HTMLElement ? htmlOrElement : htmlOrElement?.[0];
+  if (!root) return;
+
+  root.querySelectorAll(".lnl-open-shop-btn").forEach(el => el.remove());
+
+  const isGM = Boolean(game.user?.isGM);
+  let openForPlayers = false;
+  try {
+    openForPlayers = Boolean(game.settings.get("lore-and-legacy", "ouvrirBoutiqueJoueurs"));
+  } catch (_e) {
+    openForPlayers = false;
+  }
+
+  if (!isGM && !openForPlayers) return;
+
+  const header = root.querySelector(".directory-header");
+  if (!header) return;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "lnl-open-shop-btn";
+  btn.innerHTML = `<i class="fas fa-store"></i> Le Relais des Francs-Lanciers`;
+  btn.title = isGM
+    ? "Ouvrir Le Relais des Francs-Lanciers (ouverture joueurs réglable directement dans le relais ou les options du système)"
+    : "Ouvrir Le Relais des Francs-Lanciers";
+  btn.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    game.loreAndLegacy?.openShop();
+  });
+
+  const actionsBar = header.querySelector(".header-actions");
+  if (actionsBar && actionsBar.parentElement) {
+    actionsBar.insertAdjacentElement("afterend", btn);
+  } else {
+    header.appendChild(btn);
+  }
+});
+
+// --- BOUTON "LE RELAIS DES FRANCS-LANCIERS" DANS LE MENU DE GAUCHE (CONTRÔLES DE SCÈNE, v12–v14) ---
+Hooks.on("getSceneControlButtons", (controls) => {
+  const isGM = Boolean(game.user?.isGM);
+  let openForPlayers = false;
+  try {
+    openForPlayers = Boolean(game.settings.get("lore-and-legacy", "ouvrirBoutiqueJoueurs"));
+  } catch (_e) {
+    openForPlayers = false;
+  }
+  if (!isGM && !openForPlayers) return;
+
+  const toolDef = {
+    name: "lore-and-legacy-shop",
+    title: "Le Relais des Francs-Lanciers",
+    icon: "fa-solid fa-store",
+    button: true,
+    visible: true,
+    onClick: () => game.loreAndLegacy?.openShop(),
+    onChange: () => game.loreAndLegacy?.openShop()
+  };
+
+  if (Array.isArray(controls)) {
+    // Foundry v12
+    const tokenControl = controls.find(c => c.name === "token" || c.name === "tokens");
+    if (tokenControl?.tools && !tokenControl.tools.some(t => t.name === toolDef.name)) {
+      tokenControl.tools.push(toolDef);
+    }
+  } else if (controls && typeof controls === "object") {
+    // Foundry v13+
+    const tokenControl = controls.tokens || controls.token;
+    if (tokenControl?.tools) {
+      if (Array.isArray(tokenControl.tools)) {
+        if (!tokenControl.tools.some(t => t.name === toolDef.name)) tokenControl.tools.push(toolDef);
+      } else {
+        tokenControl.tools[toolDef.name] = {
+          name: toolDef.name,
+          title: toolDef.title,
+          icon: toolDef.icon,
+          button: true,
+          visible: true,
+          onChange: () => game.loreAndLegacy?.openShop()
+        };
+      }
+    }
+  }
 });

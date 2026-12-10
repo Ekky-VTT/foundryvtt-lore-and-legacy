@@ -73,10 +73,12 @@
                     <select name="system.sousType" style="width: 130px;">
                         <option value="armeMelee" {{#if (eq system.sousType "armeMelee")}}selected{{/if}}>Arme de Mêlée</option>
                         <option value="armeTir" {{#if (eq system.sousType "armeTir")}}selected{{/if}}>Arme de Tir</option>
+                        <option value="armeJet" {{#if (eq system.sousType "armeJet")}}selected{{/if}}>Arme de Jet</option>
                         <option value="artefact" {{#if (eq system.sousType "artefact")}}selected{{/if}}>Artefact</option>
                     </select>
                 </div>
             </div>
+            {{#unless (eq system.sousType "artefact")}}
             <div style="display: flex; justify-content: flex-start; align-items: center; gap: 15px; border-top: 1px dotted #c19a5b; padding-top: 5px;">
                 <div style="display: flex; align-items: center; gap: 5px; flex: 1;" title="Formule de dégâts. Exemples : 1d8+2 ou (1d8 + @attributs.vigueur.total)/2">
                     <label style="font-weight: bold;">Dégâts:</label>
@@ -89,15 +91,14 @@
                         <option value="2M" {{#if (eq system.mains "2M")}}selected{{/if}}>2 Mains</option>
                     </select>
                 </div>
-                <div style="display: flex; align-items: center; gap: 5px;" title="Utilisé si l'objet est un artefact (fragile)">
-                    {{#if (eq system.sousType "armeTir")}}
-                    <div style="display: flex; align-items: center; gap: 5px;" title="Laissez vide pour la mêlée">
-                        <label style="font-weight: bold;">Portée:</label>
-                        <input type="text" name="system.portee" value="{{system.portee}}" placeholder="Vig x2/x4" style="width: 90px; text-align: center; font-size: 12px;"/>
-                    </div> 
-                    {{/if}}
+                {{#if (or (eq system.sousType "armeTir") (eq system.sousType "armeJet"))}}
+                <div style="display: flex; align-items: center; gap: 5px;" title="Laissez vide pour la mêlée">
+                    <label style="font-weight: bold;">Portée:</label>
+                    <input type="text" name="system.portee" value="{{system.portee}}" placeholder="Vig x2/x4" style="width: 90px; text-align: center; font-size: 12px;"/>
                 </div>
-           </div>
+                {{/if}}
+            </div>
+            {{/unless}}
         </div>
 
         <!-- ZONE DE DESCRIPTION ÉTIRABLE -->

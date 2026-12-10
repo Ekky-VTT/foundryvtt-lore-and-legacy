@@ -139,11 +139,11 @@
         <label class="sortilege-field">Type de magie :
           <select name="system.typeMagie" class="sortilege-type" {{#unless editable}}disabled{{/unless}}>
             <option value="illusoire" {{#if (eq system.typeMagie "illusoire" )}}selected{{/if}}>Magie Illusoire</option>
-            <option value="materielle" {{#if (eq system.typeMagie "materielle" )}}selected{{/if}}>Magie Matérielle
-            </option>
+            <option value="materielle" {{#if (eq system.typeMagie "materielle" )}}selected{{/if}}>Magie Matérielle</option>
             <option value="rituelle" {{#if (eq system.typeMagie "rituelle" )}}selected{{/if}}>Magie Rituelle</option>
-            <option value="magie-personnelle" {{#if (eq system.typeMagie "magie-personnelle" )}}selected{{/if}}>Magie
-              Personnelle</option>
+            <option value="magie-personnelle" {{#if (eq system.typeMagie "magie-personnelle" )}}selected{{/if}}>Magie Personnelle</option>
+            <option value="antimagie" {{#if (eq system.typeMagie "antimagie" )}}selected{{/if}}>Antimagie</option>
+            <option value="divinatoire" {{#if (eq system.typeMagie "divinatoire" )}}selected{{/if}}>Magie Divinatoire</option>
           </select>
         </label>
         <label class="sortilege-field sortilege-cout-pm">Coût (PM) :
@@ -166,7 +166,7 @@
       </label>
     </div>
 
-    <div class="sortilege-fields sortilege-materiel sortilege-conditional" data-visible-for="materielle,rituelle,magie-personnelle">
+    <div class="sortilege-fields sortilege-materiel sortilege-conditional" data-visible-for="materielle,rituelle,magie-personnelle,antimagie,divinatoire">
       <label class="sortilege-field sortilege-difficulte"> <span class="sortilege-difficulte-label">Difficulté :</span>
         <input type="text" name="system.difficulte" value="{{system.difficulte}}" {{#unless
           editable}}disabled{{/unless}} />

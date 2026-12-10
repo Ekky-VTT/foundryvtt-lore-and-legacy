@@ -55,6 +55,19 @@ export class InvocationData extends foundry.abstract.TypeDataModel {
 
 
 /**
+ * Modèle de données pour les Atouts
+ */
+export class AtoutData extends foundry.abstract.TypeDataModel {
+  static defineSchema() {
+    return {
+      cout: new NumberField({ initial: 5, min: 0, integer: true }), // Coût en Astres
+      attribut: new StringField({ initial: "caractere" }), // Attribut associé (caractere, discernement, maitrise, prestance, robustesse, vigueur, fortune)
+      description: new HTMLField({ initial: "" }) // Effet de l'Atout
+    };
+  }
+}
+
+/**
  * Modèle de données pour les Traits
  */
 export class TraitData extends foundry.abstract.TypeDataModel {
@@ -98,18 +111,32 @@ export class PouvoirData extends foundry.abstract.TypeDataModel {
  */
 export class PeupleData extends foundry.abstract.TypeDataModel {
   static defineSchema() {
-    // NOUVEAU : On importe ArrayField en plus du reste
-    const { HTMLField, NumberField, StringField, ArrayField } = foundry.data.fields;
+    const { HTMLField, NumberField, StringField, ArrayField, BooleanField, SchemaField } = foundry.data.fields;
 
     return {
       description: new HTMLField({ initial: "" }),
 
-      // NOUVEAU : Le tableau qui va stocker les UUIDs (Identifiants Uniques) des Traits
+      // Rétrocompatibilité : liste plate d'UUIDs de Traits (si aucune culture n'est définie)
       traits: new ArrayField(new StringField()),
 
-      // On peut garder l'ancien champ texte pour le moment si tu avais déjà tapé des choses, 
-      // ou pour ajouter des notes purement textuelles
+      // Notes textuelles optionnelles
       traitsRaciaux: new StringField({ initial: "" }),
+
+      // Cultures liées à ce Peuple (Compagnon du Franc-Lancier)
+      cultures: new ArrayField(new SchemaField({
+        id: new StringField({ initial: "" }),
+        nom: new StringField({ initial: "" }),
+        parDefaut: new BooleanField({ initial: false }),
+        description: new StringField({ initial: "" }),
+        traitsCulturels: new ArrayField(new StringField()),
+        traitsLinguistiques: new ArrayField(new StringField())
+      })),
+
+      // Clé de visibilité MJ pour les peuples optionnels ("keranes", "ekkaims", "astarites", "logidroides" ou "")
+      cleOptionnelle: new StringField({ initial: "" }),
+
+      // Active l'onglet Armature et les règles mécaniques spécifiques aux Logidroïdes
+      estLogidroide: new BooleanField({ initial: false }),
 
       // Les bonus de base
       bonusCaractere: new NumberField({ initial: 0, min: 0, integer: true }),
@@ -162,6 +189,8 @@ export class ArmeData extends EquipementBaseData {
       rafale: new BooleanField({ initial: false }),
       // Remplacement des deux champs numériques par un seul champ texte
       portee: new foundry.data.fields.StringField({ initial: "20 / 40" }),
+      // Enchantement d'arme (non-arcanotech : Règles p. 142 & Compagnon p. 120)
+      enchantement: new StringField({ initial: "" })
     };
   }
 }
@@ -177,7 +206,9 @@ export class ArmureData extends EquipementBaseData {
       bonusResPhys: new NumberField({ initial: 0, integer: true }),
       type: new StringField({ initial: "legere" }), // 'legere', 'lourde', 'bouclier' ou 'accessoire'
       effet: new foundry.data.fields.StringField({ initial: "" }),
-      modRapidite: new foundry.data.fields.NumberField({ initial: 0, integer: true })
+      modRapidite: new foundry.data.fields.NumberField({ initial: 0, integer: true }),
+      // Enchantement d'armure (Règles p. 146 & Compagnon p. 120)
+      enchantement: new StringField({ initial: "" })
     };
   }
 }
@@ -212,7 +243,7 @@ export class ArcanotechData extends EquipementBaseData {
       ...baseSchema,
       mystere: new NumberField({ initial: 10, min: 0, integer: true }),
       identifie: new BooleanField({ initial: false }), // Doit être identifié avant usage
-      sousType: new StringField({ initial: "armeMelee" }), // 'armeMelee', 'armeTir', ou 'artefact'
+      sousType: new StringField({ initial: "armeMelee" }), // 'armeMelee', 'armeTir', 'armeJet', ou 'artefact'
       degats: new StringField({ initial: "1D8" }), // Le champ qui combine les deux précédents, ex: "1D8+2"
       mains: new StringField({ initial: "1M" }),
       portee: new foundry.data.fields.StringField({ initial: "20 / 40" }),

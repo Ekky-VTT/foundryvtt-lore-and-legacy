@@ -1,51 +1,33 @@
-<form class="{{cssClass}} flexcol" autocomplete="off" style="height: 100%;">
-  
-  <!-- EN-TÊTE DE L'OBJET (On retire la classe sheet-header pour éviter les bugs) -->
-  <header style="display: flex; gap: 15px; align-items: center; border-bottom: 2px solid #c19a5b; padding-bottom: 10px; margin-bottom: 10px; flex: 0 0 auto;">
-    
-    <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="flex: 0 0 64px; width: 64px; height: 64px; border: 2px solid #0e3a47; border-radius: 4px; background: #fff; cursor: pointer;"/>
-    
-    <div style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
-      
-      <!-- Nom du Trait -->
-      <input name="name" type="text" value="{{item.name}}" placeholder="Nom du Trait" {{#unless editable}}disabled{{/unless}} style="font-size: 20px; font-weight: bold; color: #0e3a47; background: rgba(255, 255, 255, 0.7); border: 1px solid #c19a5b; padding: 4px; border-radius: 3px;"/>
-      
-      <!-- Coût du Trait -->
-      <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: bold; color: #333;">
-        <label>Coût (Points de Création) :</label>
-        <input type="number" name="system.cout" value="{{system.cout}}" {{#unless editable}}disabled{{/unless}} style="width: 50px; text-align: center; border: 1px solid #c19a5b; border-radius: 3px; background: #fff;"/>
-      </div>
+<form class="{{cssClass}} flexcol" autocomplete="off" style="height: 100%; display: flex; flex-direction: column; overflow: hidden;">
 
-      <!-- Option Soignable (Visible/Modifiable uniquement par le MJ) -->
-        {{#if editable}}
-        <label class="checkbox-label" title="Si décoché, ce Trait ne pourra jamais être soigné (ex: Biomécanique, Héliophile, ou bénéfique)" style="display: flex; align-items: center; gap: 5px; cursor: pointer;">
-          <input type="checkbox" name="system.soignable" {{checked system.soignable}} style="width: 14px; height: 14px; accent-color: #0e3a47;"/>
-          <span>Ce Trait est soignable</span>
-        </label>
-        {{/if}}
-      
-    </div>
-  </header>
-
-<!-- CORPS DE LA FICHE : DESCRIPTION -->
-  <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
-    <h3 style="flex: 0 0 auto; font-size: 14px; font-weight: bold; color: #0e3a47; border-bottom: 1px solid #c19a5b; margin: 0 0 8px 0; padding-bottom: 3px;">DESCRIPTION & EFFETS</h3>
-    
-    <!-- Zone de texte avec "position: relative" ajoutée -->
-    <div style="flex: 1; background: #fdfbf7; border: 1px solid #dcd3c8; border-radius: 4px; padding: 8px; color: #1a252c; overflow-y: auto; font-size: 14px; position: relative;">
-      
-      {{#if editable}}
-        <!-- On force "editable=true" car on a déjà vérifié que c'est le MJ -->
-        <div style="height: 100%; min-height: 100px;">
-          {{editor enrichedDescription target="system.description" button=true editable=true engine="prosemirror"}}
+    <header class="sheet-header" style="flex: 0 0 auto; display: flex; gap: 10px; margin-bottom: 10px; border-bottom: 2px solid #c19a5b; padding-bottom: 10px;">
+        <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="width: 64px; height: 64px; object-fit: cover; border-radius: 5px; background: rgba(0,0,0,0.3);"/>
+        <div style="flex: 1; display: flex; flex-direction: column; justify-content: space-between;">
+            <h1 style="margin: 0; border: none;">
+                <input name="name" type="text" value="{{item.name}}" placeholder="Nom du Trait" {{#unless editable}}disabled{{/unless}} style="color: white; font-weight: bold; background: rgba(0, 0, 0, 0.2); border: 1px solid transparent; width: 100%; padding-left: 5px; border-radius: 3px;"/>
+            </h1>
+            <div style="display: flex; flex-wrap: wrap; gap: 15px; align-items: center; margin-top: 5px; font-size: 12px; font-weight: bold;">
+                <label style="display: flex; align-items: center; gap: 5px;" title="Coût en Points de Création">
+                    Coût (Pts de Création) :
+                    <input type="number" name="system.cout" value="{{system.cout}}" {{#unless editable}}disabled{{/unless}} style="width: 45px; color: white; text-align: center; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(193, 154, 91, 0.6); border-radius: 3px;"/>
+                </label>
+                {{#if editable}}
+                <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; color: #e2c98d;" title="Si décoché, ce Trait ne pourra jamais être soigné (ex: Biomécanique, Héliophile, ou bénéfique)">
+                    <input type="checkbox" name="system.soignable" {{checked system.soignable}} style="width: 14px; height: 14px; margin: 0; accent-color: #c19a5b;"/>
+                    <span>Soignable</span>
+                </label>
+                {{/if}}
+            </div>
         </div>
-      
-      {{else}}
-        <div style="padding: 5px;">
-          {{{enrichedDescription}}}
-        </div>
-      {{/if}}
+    </header>
 
+    <div class="sheet-content" style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: hidden;">
+        <!-- ZONE DE DESCRIPTION ÉTIRABLE -->
+        <div class="form-group lore-editor-fix">
+            <label style="font-weight: bold; margin-bottom: 5px; flex: 0 0 auto; color: #0e3a47; border-bottom: 1px solid #c19a5b;">Description & Effets :</label>
+            <div class="editor-container">
+                {{editor enrichedDescription target="system.description" button=true owner=owner editable=editable engine="prosemirror"}}
+            </div>
+        </div>
     </div>
-  </div>
 </form>

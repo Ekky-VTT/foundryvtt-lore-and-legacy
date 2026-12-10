@@ -3,6 +3,7 @@
   "title": "Lore & Legacy",
   "description": "Système non-officiel pour le jeu de rôle Lore & Legacy sur Foundry VTT. Lore and Legacy est un excellent jeu de rôle développé par Julien Pirou",
   "version": "0.5.0",
+  "socket": true,
   "compatibility": {
     "minimum": "12",
     "verified": "14"
@@ -14,6 +15,7 @@
       "vehicule": {}
     },
     "Item": {
+      "atout": {},
       "capacite": {},
       "sortilege": {},
       "trait": {},
@@ -68,6 +70,13 @@
       "name": "traits-speciaux",
       "label": "Traits spéciaux",
       "path": "packs/traits-speciaux",
+      "type": "Item",
+      "system": "lore-and-legacy"
+    },
+    {
+      "name": "atouts",
+      "label": "Atouts",
+      "path": "packs/atouts",
       "type": "Item",
       "system": "lore-and-legacy"
     },
@@ -128,6 +137,20 @@
       "system": "lore-and-legacy"
     },
     {
+      "name": "antimagie",
+      "label": "Sortilèges d'Antimagie",
+      "path": "packs/sortileges/antimagie",
+      "type": "Item",
+      "system": "lore-and-legacy"
+    },
+    {
+      "name": "magie-divinatoire",
+      "label": "Sortilèges de magie divinatoire",
+      "path": "packs/sortileges/magie-divinatoire",
+      "type": "Item",
+      "system": "lore-and-legacy"
+    },
+    {
       "name": "spiritisme",
       "label": "Invocations",
       "path": "packs/sortileges/invocations",
@@ -160,6 +183,13 @@
       "label": "Consommables",
       "path": "packs/consommables",
       "type": "Item",
+      "system": "lore-and-legacy"
+    },
+    {
+      "name": "vehicules",
+      "label": "Véhicules & Karkans",
+      "path": "packs/vehicules",
+      "type": "Actor",
       "system": "lore-and-legacy"
     }
   ],
