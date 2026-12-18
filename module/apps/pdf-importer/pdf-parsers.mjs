@@ -59,10 +59,94 @@ function toFloat(str, fallback = 0) {
   return m ? parseFloat(m[0]) : fallback;
 }
 
+const PRESERVE_UPPER_TOKENS = new Set([
+  "PM", "PV", "DD", "RDC", "PNJ", "PJ", "MJ", "CD", "PC", "ENC", "DUR", "RAP",
+  "VIG", "CAR", "DIS", "MAI", "PRE", "ROB", "FOR", "1M", "2M",
+  "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"
+]);
+
+const SMALL_FR_WORDS = new Set([
+  "de", "du", "des", "la", "le", "les", "d", "l", "à", "a", "au", "aux",
+  "en", "et", "ou", "sur", "un", "une", "par", "pour", "dans", "avec", "sans", "vers"
+]);
+
+/**
+ * Corrige les artefacts de petites capitales PDF (ex: "RéSISTANCE", "MAîTRE", "DURABILITé", "sorcEllEriE×2minutes")
+ * et optionnellement adoucit les expressions TOUT EN MAJUSCULES dans les champs Durée / Difficulté.
+ */
+function cleanSmallCapsText(str, { normalizeAllCaps = false } = {}) {
+  let raw = String(str || "").replace(/\s+/g, " ").trim();
+  if (!raw) return "";
+
+  // Convertit d'éventuelles petites capitales Unicode (U+1D00..U+1D7F, ex: ᴇ, ʀ, ᴛ) en lettres latines standards
+  const SMALL_CAP_MAP = {
+    "ᴀ": "a", "ʙ": "b", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ꜰ": "f", "ɢ": "g", "ʜ": "h",
+    "ɪ": "i", "ᴊ": "j", "ᴋ": "k", "ʟ": "l", "ᴍ": "m", "ɴ": "n", "ᴏ": "o", "ᴘ": "p",
+    "ʀ": "r", "ꜱ": "s", "ᴛ": "t", "ᴜ": "u", "ᴠ": "v", "ᴡ": "w", "ʏ": "y", "ᴢ": "z"
+  };
+  raw = raw.replace(/[ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ]/g, ch => SMALL_CAP_MAP[ch] || ch);
+
+  let isFirstWord = true;
+  let afterPlusOrParen = false;
+
+  let cleaned = raw.replace(/[A-Za-zÀ-ÖØ-öø-ÿŒœÆæ0-9]+|[^\sA-Za-zÀ-ÖØ-öø-ÿŒœÆæ0-9]+/g, (tok) => {
+    // Ponctuation / opérateurs
+    if (!/[A-Za-zÀ-ÖØ-öø-ÿŒœÆæ]/.test(tok)) {
+      if (/[(.!?:;+\/]/.test(tok)) afterPlusOrParen = true;
+      return tok;
+    }
+
+    // Codes de dés (ex: 1D8, 2D6) ou sigles reconnus (PM, PV, DD, RDC...)
+    if (/^\d+[dD]\d+$/.test(tok)) {
+      isFirstWord = false;
+      afterPlusOrParen = false;
+      return tok.toUpperCase();
+    }
+    const up = tok.toUpperCase();
+    if (tok === up && PRESERVE_UPPER_TOKENS.has(up)) {
+      isFirstWord = false;
+      afterPlusOrParen = false;
+      return tok;
+    }
+
+    const low = tok.toLowerCase();
+    const hasLower = /[a-zà-öø-ÿœæ]/.test(tok);
+    const hasUpperAfter0 = tok.length > 1 && /[A-ZÀ-ÖØ-ÞŒÆ]/.test(tok.slice(1));
+    const isAllUpper = !hasLower && /[A-ZÀ-ÖØ-ÞŒÆ]{2,}/.test(tok);
+
+    let out = tok;
+    if (hasLower && hasUpperAfter0) {
+      // Casse mixte cassée par petites capitales PDF (ex: "RéSISTANCE", "MAîTRE", "sorcEllEriE", "hEURES")
+      const keepLeadingCap = isFirstWord || afterPlusOrParen || (/[A-ZÀ-ÖØ-ÞŒÆ]/.test(tok[0]) && !SMALL_FR_WORDS.has(low));
+      out = keepLeadingCap ? (low[0].toUpperCase() + low.slice(1)) : low;
+    } else if (normalizeAllCaps && isAllUpper) {
+      // Expressions en petites capitales / tout majuscules dans Durée / Difficulté
+      const keepCap = isFirstWord || afterPlusOrParen;
+      out = (keepCap && !SMALL_FR_WORDS.has(low)) ? (low[0].toUpperCase() + low.slice(1)) : low;
+    }
+
+    isFirstWord = false;
+    afterPlusOrParen = false;
+    return out;
+  });
+
+  // Corrige les espaces collés autour des opérateurs et unités dans les champs Durée / Difficulté ("sorcEllEriE×2minutes" -> "Sorcellerie × 2 minutes")
+  if (normalizeAllCaps) {
+    cleaned = cleaned
+      .replace(/([A-Za-zÀ-ÖØ-öø-ÿŒœÆæ0-9)])\s*([×÷+])\s*([A-Za-zÀ-ÖØ-öø-ÿŒœÆæ0-9(])/g, "$1 $2 $3")
+      .replace(/(\d)(secondes?|minutes?|heures?|jours?|semaines?|mois|tours?|m[eè]tres?)\b/gi, "$1 $2")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  // Assure une majuscule sur la toute première lettre si le texte commence par une lettre
+  return cleaned.replace(/^([a-zà-öø-ÿœæ])/, m => m.toUpperCase());
+}
+
 function titleCaseClean(str) {
-  const s = String(str || "").replace(/\s+/g, " ").trim();
+  const s = cleanSmallCapsText(str, { normalizeAllCaps: false });
   if (!s) return "";
-  // Si tout en majuscules, on laisse la casse naturelle si elle contient déjà des minuscules, sinon on met en casse titre
+  // Si tout en majuscules, on met en casse titre propre
   if (s === s.toUpperCase() && /[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÇÆŒ]{3,}/.test(s)) {
     const smallWords = new Set(["de", "du", "des", "la", "le", "les", "d'", "l'", "à", "au", "aux", "en", "et", "ou", "sur", "un", "une"]);
     return s.toLowerCase().split(" ").map((w, idx) => {
@@ -486,13 +570,13 @@ function parseSortilegesLines(lines, bodyFontSize) {
     let buf = [];
     for (const l of current.descLines) {
       if (/^[•●▪]\s+/.test(l.text)) {
-        if (buf.length) { paragraphs.push(joinLinesClean(buf)); buf = []; }
+        if (buf.length) { paragraphs.push(cleanSmallCapsText(joinLinesClean(buf), { normalizeAllCaps: false })); buf = []; }
         buf.push(l.text);
       } else {
         buf.push(l.text);
       }
     }
-    if (buf.length) paragraphs.push(joinLinesClean(buf));
+    if (buf.length) paragraphs.push(cleanSmallCapsText(joinLinesClean(buf), { normalizeAllCaps: false }));
 
     const descPlain = normalizeText(paragraphs.join(" "));
     // Détecte automatiquement les sorts d'attaque infligeant des dégâts (ex: "1D8 + 4 points de dégâts", "inflige 2D8")
@@ -511,6 +595,10 @@ function parseSortilegesLines(lines, bodyFontSize) {
     const coutParPart = current.coutParParticipant || (isRituel && current.coutTotal ? Math.ceil(current.coutTotal / participants) : current.coutPM);
     const coutTotal = current.coutTotal || (isRituel ? coutParPart * participants : current.coutPM);
 
+    const cleanDuree = cleanSmallCapsText(current.duree, { normalizeAllCaps: true }) || "Instantané";
+    const cleanDifficulte = cleanSmallCapsText(current.difficulte, { normalizeAllCaps: true })
+      || (current.school.typeMagie === "antimagie" ? "Variable (tableau)" : "10");
+
     byPack[current.school.packKey].push({
       name: current.name,
       type: "sortilege",
@@ -519,8 +607,8 @@ function parseSortilegesLines(lines, bodyFontSize) {
         typeMagie: current.school.typeMagie,
         coutPM: isRituel ? coutTotal : current.coutPM,
         cible,
-        duree: current.duree || "Instantané",
-        difficulte: current.difficulte || (current.school.typeMagie === "antimagie" ? "Variable (tableau)" : "10"),
+        duree: cleanDuree,
+        difficulte: cleanDifficulte,
         participantsRecommandes: participants,
         coutParParticipant: isRituel ? coutParPart : 0,
         coutTotal: isRituel ? coutTotal : 0,
@@ -532,6 +620,13 @@ function parseSortilegesLines(lines, bodyFontSize) {
     });
     current = null;
   };
+
+  const isSpellMetaLabel = (n) =>
+    /^cout(?:\s+en\s+pm)?(?:\s+total|\s+par\s+participant)?\s*:/.test(n) ||
+    /^(?:nombre\s+recommande\s+de\s+)?participants?(?:\s+recommandes?)?\s*:/.test(n) ||
+    /^(?:cible|portee)\s*:/.test(n) ||
+    /^(?:degre\s+de\s+)?difficulte\s*:/.test(n) ||
+    /^duree\s*:/.test(n);
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -573,6 +668,9 @@ function parseSortilegesLines(lines, bodyFontSize) {
         difficulte: "",
         duree: "",
         inMeta: true,
+        lastMetaField: "",
+        lastMetaY: line.y,
+        lastMetaPage: line.pageNum,
         descLines: []
       };
       continue;
@@ -580,14 +678,20 @@ function parseSortilegesLines(lines, bodyFontSize) {
 
     if (!current) continue;
 
-    // Parse les métadonnées en tête du sortilège
+    // Parse les métadonnées en tête du sortilège (y compris les valeurs longues sur plusieurs lignes)
     if (current.inMeta) {
       if (/^cout(?:\s+en\s+pm)?\s+total\s*:/.test(line.norm)) {
         current.coutTotal = toInt(line.text, 0);
+        current.lastMetaField = "";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^cout(?:\s+en\s+pm)?\s+par\s+participant\s*:/.test(line.norm)) {
         current.coutParParticipant = toInt(line.text, 0);
+        current.lastMetaField = "";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^cout(?:\s+en\s+pm)?\s*:/.test(line.norm)) {
@@ -597,24 +701,68 @@ function parseSortilegesLines(lines, bodyFontSize) {
         if (mPart) current.participants = parseInt(mPart[1], 10);
         const mEach = line.norm.match(/(\d+)\s*pm\s*(?:par|chacun)/);
         if (mEach) current.coutParParticipant = parseInt(mEach[1], 10);
+        current.lastMetaField = "";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^(?:nombre\s+recommande\s+de\s+)?participants?(?:\s+recommandes?)?\s*:/.test(line.norm)) {
         current.participants = Math.max(1, toInt(line.text, 1));
+        current.lastMetaField = "";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^(?:cible|portee)\s*:/.test(line.norm)) {
         current.cibleRaw = line.text.replace(/^[^:]+:\s*/, "").trim();
+        current.lastMetaField = "cibleRaw";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^(?:degre\s+de\s+)?difficulte\s*:/.test(line.norm)) {
         current.difficulte = line.text.replace(/^[^:]+:\s*/, "").trim();
+        current.lastMetaField = "difficulte";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
       if (/^duree\s*:/.test(line.norm)) {
         current.duree = line.text.replace(/^[^:]+:\s*/, "").trim();
+        current.lastMetaField = "duree";
+        current.lastMetaY = line.y;
+        current.lastMetaPage = line.pageNum;
         continue;
       }
+
+      // Détecte une ligne de suite d'un champ texte long (ex: Degré de Difficulté sur 2 lignes dans Saut Temporel, ou Durée longue)
+      if (current.lastMetaField) {
+        const prevVal = current[current.lastMetaField] || "";
+        // Cas 1 : un autre label de métadonnée suit dans les 1 à 3 prochaines lignes (ex: "Durée :" après une Difficulté sur 2 lignes)
+        let hasAnotherMetaAhead = false;
+        for (let k = i + 1; k < Math.min(lines.length, i + 4); k++) {
+          const kn = lines[k].norm;
+          if (schoolHeaders.some(s => s.re.test(kn))) break;
+          if (isSpellMetaLabel(kn)) {
+            hasAnotherMetaAhead = true;
+            break;
+          }
+        }
+        // Cas 2 : dernier champ méta (souvent Durée) qui déborde sur la ligne suivante
+        const openParens = (prevVal.match(/\(/g) || []).length;
+        const closeParens = (prevVal.match(/\)/g) || []).length;
+        const danglingEnd = /(?:[,;:+\-/÷×(]|(?:\b(?:de|du|des|la|le|les|au|aux|en|ou|et|à|par|pour|selon|voir|jusqu'à|avec|sans|mais|d'|l')))$/i.test(prevVal);
+        const startsLikeContinuation = /^[a-zàâäéèêëîïôöùûüçœæ0-9(+÷×\-)]/.test(line.text);
+        const closeVertically = (line.pageNum === current.lastMetaPage && (current.lastMetaY - line.y) <= 22);
+
+        if (hasAnotherMetaAhead || ((openParens > closeParens || danglingEnd || startsLikeContinuation) && closeVertically)) {
+          current[current.lastMetaField] = joinLinesClean([prevVal, line.text]);
+          current.lastMetaY = line.y;
+          current.lastMetaPage = line.pageNum;
+          continue;
+        }
+      }
+
       current.inMeta = false;
     }
 
@@ -1547,7 +1695,7 @@ export function parseCorebookPdf(extracted) {
     pushCat("vehicules", "vehicules", "Véhicules & Karkans", "Actor", parseVehiculesLines(sliceLines(pages, idxVehicules, vehEnd), bodyFontSize));
   }
 
-  console.info("Lore & Legacy | PDF Corebook chapitres (index 0-based) :", {
+  console.info("Lore & Legacy | PDF Corebook [parser v1.0.0-r3] chapitres (index 0-based) :", {
     idxPeuples, idxTraits, idxCapas, idxMagie, idxObjets, idxArmures, idxArcano, idxConso, idxVehicules,
     categories: categories.map(c => `${c.id}:${c.items.length}`)
   });
@@ -1630,7 +1778,7 @@ export function parseCompagnonPdf(extracted) {
     pushCat("vehicules", "vehicules", "Nouveaux Véhicules & Karkans", "Actor", parseVehiculesLines(sliceLines(pages, idxVehicules, pages.length), bodyFontSize));
   }
 
-  console.info("Lore & Legacy | PDF Compagnon chapitres (index 0-based) :", {
+  console.info("Lore & Legacy | PDF Compagnon [parser v1.0.0-r3] chapitres (index 0-based) :", {
     idxCultures, idxReglesAv, idxAtouts, idxTraits, idxSorts, idxEquip, idxArmures, idxArcano, idxComp, idxVehicules,
     categories: categories.map(c => `${c.id}:${c.items.length}`)
   });
