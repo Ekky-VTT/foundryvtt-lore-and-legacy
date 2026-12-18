@@ -1,12 +1,12 @@
-import { normalizePeupleText } from "../config/peuples-config.mjs";
 import {
   ENCHANTEMENTS_ARMES,
   ENCHANTEMENTS_ARMURES,
   getEnchantementArme,
   getEnchantementArmure
 } from "../config/enchantements-config.mjs";
-
-const stripHtml = (html) => String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+import { normalizeText, stripHtml, isNaturalWeaponName } from "../helpers/text-utils.mjs";
+import { resolveSystemPack } from "../helpers/packs-utils.mjs";
+import { promptAmplificateurAttribut } from "../helpers/prompts.mjs";
 
 const SHOP_TABS = [
   { key: "armes", packId: "lore-and-legacy.armes", label: "Armes", kind: "item" },
@@ -19,11 +19,13 @@ const SHOP_TABS = [
   { key: "vendre", packId: null, label: "Vendre", kind: "sell" }
 ];
 
+const BaseApplication = foundry.appv1?.api?.Application ?? Application;
+
 /**
  * Boutique autonome "Le Relais des Francs-Lanciers" pour Lore & Legacy.
  * Compatible Foundry VTT v12–v14.
  */
-export class LoreAndLegacyShop extends Application {
+export class LoreAndLegacyShop extends BaseApplication {
 
   constructor(options = {}) {
     super(options);
@@ -128,11 +130,9 @@ export class LoreAndLegacyShop extends Application {
   async _loadCatalog() {
     if (this._loaded) return;
 
-    const naturalExclusions = ["mains nues", "poings d'acier", "morsure", "langue prehensile"];
-
     for (const tab of SHOP_TABS) {
       if (!tab.packId) continue;
-      const pack = game.packs.get(tab.packId);
+      const pack = await resolveSystemPack(tab.packId);
       if (!pack) continue;
 
       const docs = await pack.getDocuments();
@@ -157,7 +157,7 @@ export class LoreAndLegacyShop extends Application {
               category: "vehicules",
               kind: "actor",
               name: obj.name,
-              norm: normalizePeupleText(obj.name),
+              norm: normalizeText(obj.name),
               type: "vehicule",
               img: obj.img || "icons/svg/upgrade.svg",
               basePrix: prix,
@@ -174,7 +174,7 @@ export class LoreAndLegacyShop extends Application {
         this._catalog[tab.key] = docs
           .map(doc => {
             const obj = doc.toObject();
-            const n = normalizePeupleText(obj.name);
+            const n = normalizeText(obj.name);
             const prix = Number(obj.system?.prix || 0);
             let meta = "";
             if (obj.type === "arme") {
@@ -216,7 +216,7 @@ export class LoreAndLegacyShop extends Application {
               doc
             };
           })
-          .filter(it => it.basePrix > 0 && !naturalExclusions.some(ex => it.norm.includes(ex)))
+          .filter(it => it.basePrix > 0 && !isNaturalWeaponName(it.name))
           .sort((a, b) => a.name.localeCompare(b.name, "fr"));
       }
     }
@@ -252,7 +252,8 @@ export class LoreAndLegacyShop extends Application {
       const unitPrice = this._computeFinalPrice(ci.basePrix, ci.enchantKey, ci.category);
       const lineTotal = unitPrice * ci.qty;
       cartTotal += lineTotal;
-      cartEnc += Number(ci.encombrement || 0) * ci.qty;
+      const isStackedSingleItem = ci.type === "consommable" || (ci.type === "materiel" && !ci.doc?.system?.illimite);
+      cartEnc += Number(ci.encombrement || 0) * (isStackedSingleItem ? 1 : ci.qty);
       return {
         ...ci,
         index: idx,
@@ -286,17 +287,16 @@ export class LoreAndLegacyShop extends Application {
       : (this.state.category === "armures" ? getEnchantementArmure(activeEnchantKey) : null);
 
     // Liste du catalogue (ou inventaire revendable si onglet "vendre")
-    const query = normalizePeupleText(this.state.search);
+    // Le filtre texte est appliqué côté DOM dans activateListeners afin qu'effacer la recherche réaffiche tous les objets.
     let catalogItems = [];
     let sellableItems = [];
 
     if (this.state.category === "vendre") {
-      const naturalExclusions = ["mains nues", "poings d'acier", "morsure", "langue prehensile"];
       const sellableTypes = ["arme", "armure", "materiel", "consommable", "composant", "arcanotech"];
       sellableItems = (actor?.items || [])
         .filter(i => sellableTypes.includes(i.type))
         .map(i => {
-          const n = normalizePeupleText(i.name);
+          const n = normalizeText(i.name);
           let basePrix = Number(i.system?.prix || 0);
           const enchKey = (i.type === "armure" && i.system?.type === "accessoire") ? "" : (i.system?.enchantement || "");
           const enchCfg = i.type === "arme" ? getEnchantementArme(enchKey) : (i.type === "armure" ? getEnchantementArmure(enchKey) : null);
@@ -315,12 +315,10 @@ export class LoreAndLegacyShop extends Application {
             sellPrice
           };
         })
-        .filter(i => i.basePrix > 0 && !naturalExclusions.some(ex => i.norm.includes(ex)))
-        .filter(i => !query || i.norm.includes(query))
+        .filter(i => i.basePrix > 0 && !isNaturalWeaponName(i.name))
         .sort((a, b) => a.name.localeCompare(b.name, "fr"));
     } else {
       catalogItems = (this._catalog[this.state.category] || [])
-        .filter(it => !query || it.norm.includes(query) || normalizePeupleText(it.meta).includes(query))
         .map(it => {
           const appliedEnchantKey = it.canEnchant ? activeEnchantKey : "";
           const appliedEnchantCfg = it.canEnchant ? activeEnchantCfg : null;
@@ -335,11 +333,23 @@ export class LoreAndLegacyShop extends Application {
         .filter(it => !this.state.affordableOnly || it.prix <= taelsAfter);
     }
 
+    const stdPriceMods = [-30, -20, -10, 0, 10, 25, 50];
+    if (!stdPriceMods.includes(priceModPct)) {
+      stdPriceMods.push(priceModPct);
+      stdPriceMods.sort((a, b) => a - b);
+    }
+    const priceModOptions = stdPriceMods.map(val => ({
+      value: val,
+      label: val === 0 ? "0 % (Normal)" : `${val > 0 ? "+" : ""}${val} %`,
+      selected: val === priceModPct
+    }));
+
     return {
       isGM,
       shopOpenToPlayers,
       arcanotechAllowed,
       priceModPct,
+      priceModOptions,
       priceModLabel: priceModPct === 0 ? "Standard (0 %)" : `${priceModPct > 0 ? "+" : ""}${priceModPct} %`,
       selectableActors: selectableActors.map(a => ({
         id: a.id,
@@ -410,14 +420,18 @@ export class LoreAndLegacyShop extends Application {
       }
     });
 
-    // Recherche en direct sans perte de focus
-    html.find(".shop-search-input").on("input", ev => {
-      this.state.search = ev.currentTarget.value;
-      const q = normalizePeupleText(this.state.search);
+    // Recherche en direct sans perte de focus (appliquée aussi juste après re-render)
+    const applyShopSearch = () => {
+      const q = normalizeText(this.state.search);
       html.find(".shop-item-row").each((_, el) => {
-        const hay = normalizePeupleText(el.dataset.search || "");
+        const hay = normalizeText(el.dataset.search || "");
         el.style.display = (!q || hay.includes(q)) ? "" : "none";
       });
+    };
+    applyShopSearch();
+    html.find(".shop-search-input").on("input", ev => {
+      this.state.search = ev.currentTarget.value;
+      applyShopSearch();
     });
 
     html.find(".shop-affordable-check").change(ev => {
@@ -517,12 +531,11 @@ export class LoreAndLegacyShop extends Application {
       await this._checkout();
     });
 
-    // Revente d'un objet de l'inventaire (50 %)
+    // Revente d'un objet de l'inventaire (50 %, recalculé de façon fiable côté serveur/code)
     html.find(".shop-sell-btn").click(async ev => {
       ev.preventDefault();
       const itemId = ev.currentTarget.dataset.itemId;
-      const sellPrice = Number(ev.currentTarget.dataset.sellPrice || 0);
-      await this._sellItem(itemId, sellPrice);
+      await this._sellItem(itemId);
     });
   }
 
@@ -549,11 +562,16 @@ export class LoreAndLegacyShop extends Application {
         receiptLines.push(`<li><b>${foundry.utils.escapeHTML(entry.name)}</b> ×${entry.qty} — ${unitPrice * entry.qty} taels</li>`);
 
         if (entry.kind === "actor") {
+          if (!game.user.isGM && !Actor.canUserCreate(game.user)) {
+            ui.notifications.warn("Vous n'avez pas la permission Foundry de créer un Acteur Véhicule. Demandez au MJ de valider cet achat.");
+            return;
+          }
           for (let q = 0; q < entry.qty; q++) {
             const vObj = entry.doc.toObject();
             delete vObj._id;
             vObj.name = `${entry.baseName} (${actor.name})`;
-            vObj.ownership = { [game.user.id]: CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER };
+            const ownerMap = { ...(actor.ownership || {}), [game.user.id]: CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER };
+            vObj.ownership = ownerMap;
             vehiclesToCreate.push(vObj);
           }
         } else if (entry.type === "consommable" || entry.type === "materiel") {
@@ -565,6 +583,9 @@ export class LoreAndLegacyShop extends Application {
           } else if (!obj.system?.illimite) {
             const baseUsages = Number(obj.system?.usagesMax || 1);
             foundry.utils.setProperty(obj, "system.usagesMax", baseUsages * entry.qty);
+          } else {
+            const baseQty = Number(obj.system?.quantite || 1);
+            foundry.utils.setProperty(obj, "system.quantite", baseQty * entry.qty);
           }
           itemsToCreate.push(obj);
         } else {
@@ -575,13 +596,30 @@ export class LoreAndLegacyShop extends Application {
             if (entry.enchantKey) {
               foundry.utils.setProperty(obj, "system.enchantement", entry.enchantKey);
             }
+            if (entry.type === "composant") {
+              const cNorm = normalizeText(obj.name);
+              const effNorm = normalizeText(obj.system?.effet || "");
+              if (
+                cNorm.includes("amplificateur d'attribut") &&
+                !/\b(caractere|discernement|maitrise|prestance|robustesse|vigueur)\b/.test(effNorm)
+              ) {
+                const mBonus = String(obj.system?.effet || "").match(/\+\s*(\d+)/);
+                const bonusVal = mBonus ? Number(mBonus[1]) : (cNorm.includes("expert") ? 3 : cNorm.includes("avance") ? 2 : 1);
+                const chosenAttr = await promptAmplificateurAttribut(obj.name, bonusVal);
+                if (!chosenAttr) {
+                  ui.notifications.info("Achat annulé (Amplificateur d'Attribut non configuré).");
+                  return;
+                }
+                obj.name = `${obj.name} — ${chosenAttr.label}`;
+                foundry.utils.setProperty(obj, "system.effet", `${chosenAttr.label.toUpperCase()} + ${bonusVal}`);
+              }
+            }
             itemsToCreate.push(obj);
           }
         }
       }
 
-      await actor.update({ "system.taels": currentTaels - totalCost });
-
+      // Créer les documents AVANT de débiter les taels (évite toute perte de taels en cas d'erreur de permission)
       if (itemsToCreate.length) {
         await actor.createEmbeddedDocuments("Item", itemsToCreate);
       }
@@ -589,15 +627,17 @@ export class LoreAndLegacyShop extends Application {
         await Actor.createDocuments(vehiclesToCreate);
       }
 
+      await actor.update({ "system.taels": currentTaels - totalCost });
+
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
         content: `
-          <div style="border: 1px solid #c19a5b; border-radius: 4px; padding: 8px; background: #faf6ee;">
-            <div style="font-weight: bold; color: #0e3a47; border-bottom: 1px solid #c19a5b; padding-bottom: 3px; margin-bottom: 5px;">
+          <div class="lnl-chat-card">
+            <div class="lnl-chat-header">
               <i class="fas fa-store"></i> Achat — Le Relais des Francs-Lanciers
             </div>
             <ul style="margin: 0 0 6px 16px; padding: 0; font-size: 12px;">${receiptLines.join("")}</ul>
-            <div style="font-size: 12px; color: #0e3a47;">
+            <div style="font-size: 12px; color: var(--lnl-teal);">
               <b>Total débité :</b> ${totalCost} taels &nbsp;|&nbsp; <b>Solde restant :</b> ${currentTaels - totalCost} taels
             </div>
           </div>
@@ -615,33 +655,55 @@ export class LoreAndLegacyShop extends Application {
     }
   }
 
-  async _sellItem(itemId, sellPrice) {
+  async _sellItem(itemId) {
+    if (this._busy) return;
     const actor = this._getSelectedActor();
     if (!actor) return;
     const item = actor.items.get(itemId);
     if (!item) return;
 
-    const confirmed = await Dialog.confirm({
-      title: "Confirmer la revente",
-      content: `<p>Vendre <b>${foundry.utils.escapeHTML(item.name)}</b> pour <b>${sellPrice} taels</b> (50 % de sa valeur) ?</p>`
-    });
-    if (!confirmed) return;
+    let basePrix = Number(item.system?.prix || 0);
+    const enchKey = (item.type === "armure" && item.system?.type === "accessoire") ? "" : (item.system?.enchantement || "");
+    const enchCfg = item.type === "arme" ? getEnchantementArme(enchKey) : (item.type === "armure" ? getEnchantementArmure(enchKey) : null);
+    if (enchCfg?.rarete) basePrix *= Number(enchCfg.rarete);
+    if (basePrix <= 0) return;
+    const sellPrice = Math.max(1, Math.floor(basePrix / 2));
 
-    const newTaels = Number(actor.system?.taels || 0) + sellPrice;
-    await item.delete();
-    await actor.update({ "system.taels": newTaels });
+    this._busy = true;
+    try {
+      const confirmed = await foundry.applications.api.DialogV2.confirm({
+        window: { title: "Confirmer la revente" },
+        rejectClose: false,
+        content: `<div class="lnl-dialog-box"><p style="margin: 0;">Vendre <b>${foundry.utils.escapeHTML(item.name)}</b> pour <b>${sellPrice} taels</b> (50 % de sa valeur) ?</p></div>`,
+        yes: { icon: "fas fa-coins", label: "Vendre" },
+        no: { icon: "fas fa-times", label: "Annuler", default: true }
+      });
+      if (!confirmed) return;
 
-    await ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor }),
-      content: `
-        <div style="border: 1px solid #c19a5b; border-radius: 4px; padding: 7px 9px; background: #faf6ee; font-size: 12px;">
-          <b style="color: #0e3a47;"><i class="fas fa-coins"></i> Revente — Le Relais des Francs-Lanciers :</b>
-          <b>${foundry.utils.escapeHTML(item.name)}</b> vendu pour <b>+${sellPrice} taels</b> (solde : ${newTaels} taels).
-        </div>
-      `
-    });
+      // Revérifie que l'objet existe toujours avant de créditer
+      const liveItem = actor.items.get(itemId);
+      if (!liveItem) return;
 
-    ui.notifications.info(`${item.name} vendu pour +${sellPrice} taels.`);
-    this.render(false);
+      const newTaels = Number(actor.system?.taels || 0) + sellPrice;
+      await liveItem.delete();
+      await actor.update({ "system.taels": newTaels });
+
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor }),
+        content: `
+          <div class="lnl-chat-card">
+            <div class="lnl-chat-header">
+              <i class="fas fa-coins"></i> Revente — Le Relais des Francs-Lanciers
+            </div>
+            <div><b>${foundry.utils.escapeHTML(liveItem.name)}</b> vendu pour <b>+${sellPrice} taels</b> (solde : ${newTaels} taels).</div>
+          </div>
+        `
+      });
+
+      ui.notifications.info(`${liveItem.name} vendu pour +${sellPrice} taels.`);
+      this.render(false);
+    } finally {
+      this._busy = false;
+    }
   }
 }

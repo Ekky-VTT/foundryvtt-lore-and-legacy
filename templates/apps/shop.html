@@ -48,13 +48,9 @@
       <label class="shop-gm-check">
         <span>Modif. prix :</span>
         <select class="shop-gm-price-mod">
-          <option value="-30" {{#if (eq priceModPct -30)}}selected{{/if}}>-30 %</option>
-          <option value="-20" {{#if (eq priceModPct -20)}}selected{{/if}}>-20 %</option>
-          <option value="-10" {{#if (eq priceModPct -10)}}selected{{/if}}>-10 %</option>
-          <option value="0" {{#if (eq priceModPct 0)}}selected{{/if}}>0 % (Normal)</option>
-          <option value="10" {{#if (eq priceModPct 10)}}selected{{/if}}>+10 %</option>
-          <option value="25" {{#if (eq priceModPct 25)}}selected{{/if}}>+25 %</option>
-          <option value="50" {{#if (eq priceModPct 50)}}selected{{/if}}>+50 %</option>
+          {{#each priceModOptions as |opt|}}
+          <option value="{{opt.value}}" {{#if opt.selected}}selected{{/if}}>{{opt.label}}</option>
+          {{/each}}
         </select>
       </label>
     </div>

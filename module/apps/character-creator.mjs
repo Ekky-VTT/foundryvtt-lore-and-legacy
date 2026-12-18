@@ -20,14 +20,22 @@ import {
   SHOP_PACKS,
   FALLBACK_STARTING_ITEMS
 } from "../config/creation-config.mjs";
+import { stripHtml, isNaturalWeaponName } from "../helpers/text-utils.mjs";
+import { resolveSystemPack } from "../helpers/packs-utils.mjs";
+import {
+  promptHandicapAttribut,
+  promptBogueCapacites,
+  promptTraitPrecision,
+  TRAIT_PRECISION_CONFIGS
+} from "../helpers/prompts.mjs";
 
-const stripHtml = (html) => String(html || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const BaseApplication = foundry.appv1?.api?.Application ?? Application;
 
 /**
  * Assistant / Générateur de Personnage Lore & Legacy (Règles & Univers + Compagnon du Franc-Lancier).
  * Compatible Foundry VTT v12–v14.
  */
-export class LoreAndLegacyCharacterCreator extends Application {
+export class LoreAndLegacyCharacterCreator extends BaseApplication {
 
   constructor(options = {}) {
     super(options);
@@ -99,7 +107,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
     if (this._loaded) return;
 
     // 1. Peuples
-    const peuplesPack = game.packs.get("lore-and-legacy.peuples");
+    const peuplesPack = await resolveSystemPack("peuples");
     if (peuplesPack) {
       const docs = await peuplesPack.getDocuments();
       this._catalog.peuples = docs
@@ -129,7 +137,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
     }
 
     // 2. Traits
-    const traitsPack = game.packs.get("lore-and-legacy.traits");
+    const traitsPack = await resolveSystemPack("traits");
     if (traitsPack) {
       const docs = await traitsPack.getDocuments();
       this._catalog.traits = docs
@@ -156,7 +164,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
     }
 
     // 3. Capacités
-    const capaPack = game.packs.get("lore-and-legacy.capacites");
+    const capaPack = await resolveSystemPack("capacites");
     if (capaPack) {
       const docs = await capaPack.getDocuments();
       this._catalog.capacites = docs
@@ -179,10 +187,16 @@ export class LoreAndLegacyCharacterCreator extends Application {
         // La Capacité Ambidextrie est remplacée par le Trait Ambidextre (Compagnon p. 41)
         .filter(c => !c.norm.includes("ambidextrie"))
         .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+
+      // Pré-attribution automatique de 1 point obligatoire en Passion (laisse 9 pts libres en classique / 3 pts en Logidroïde)
+      const passionCap = this._catalog.capacites.find(c => c.isPassion);
+      if (passionCap && !(Number(this.state.capaciteScores[passionCap.id] || 0) >= 1)) {
+        this.state.capaciteScores[passionCap.id] = 1;
+      }
     }
 
     // 4. Composants de base (14 composants création Logidroïde, Compagnon p. 30)
-    const compPack = game.packs.get("lore-and-legacy.composants");
+    const compPack = await resolveSystemPack("composants");
     if (compPack) {
       const docs = await compPack.getDocuments();
       this._catalog.composantsBase = docs
@@ -207,9 +221,8 @@ export class LoreAndLegacyCharacterCreator extends Application {
     }
 
     // 5. Boutique (4 compendiums d'équipement)
-    const naturalExclusions = ["mains nues", "poings d'acier", "morsure", "langue prehensile"];
     for (const sp of SHOP_PACKS) {
-      const pack = game.packs.get(sp.id);
+      const pack = await resolveSystemPack(sp.id);
       if (!pack) continue;
       const docs = await pack.getDocuments();
       this._catalog.shop[sp.key] = docs
@@ -247,14 +260,14 @@ export class LoreAndLegacyCharacterCreator extends Application {
             doc
           };
         })
-        .filter(it => it.prix > 0 && !naturalExclusions.some(ex => it.norm.includes(ex)))
+        .filter(it => it.prix > 0 && !isNaturalWeaponName(it.name))
         .sort((a, b) => a.name.localeCompare(b.name, "fr"));
     }
 
     // 6. Sortilèges (4 écoles ouvertes à la création)
     const allSpells = [];
     for (const sp of CREATION_SPELL_PACKS) {
-      const pack = game.packs.get(sp.id);
+      const pack = await resolveSystemPack(sp.id);
       if (!pack) continue;
       const docs = await pack.getDocuments();
       for (const doc of docs) {
@@ -278,7 +291,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
     this._catalog.spells = allSpells.sort((a, b) => a.coutPM - b.coutPM || a.name.localeCompare(b.name, "fr"));
 
     // 7. Invocations (Spiritisme)
-    const spiritPack = game.packs.get("lore-and-legacy.spiritisme");
+    const spiritPack = await resolveSystemPack("spiritisme");
     if (spiritPack) {
       const docs = await spiritPack.getDocuments();
       this._catalog.invocations = docs
@@ -423,9 +436,23 @@ export class LoreAndLegacyCharacterCreator extends Application {
     const peuple = this._getSelectedPeuple();
     const culture = this._getSelectedCulture(peuple);
     const isLogi = Boolean(peuple?.isLogidroide);
-    const budget = isLogi ? CREATION_BUDGETS.logidroide : CREATION_BUDGETS.classique;
     const originTraits = this._getOriginTraits(peuple, culture);
     const allTraits = [...originTraits.all, ...this.state.selectedTraits];
+
+    // Budgets de base (avec prise en charge d'École de la Vie et Précoce — Compagnon)
+    const baseBudget = isLogi ? CREATION_BUDGETS.logidroide : CREATION_BUDGETS.classique;
+    const hasEcoleDeLaVie = !isLogi && allTraits.some(t => t.norm.includes("ecole de la vie"));
+    const hasPrecoce = !isLogi && allTraits.some(t => t.norm.includes("precoce"));
+    const budget = { ...baseBudget };
+    if (hasEcoleDeLaVie) {
+      budget.attributPoints = 8;
+      budget.traitPoints = 8;
+      budget.capacitePoints = 6;
+    } else if (hasPrecoce) {
+      budget.attributPoints = 10;
+      budget.traitPoints = 6;
+      budget.capacitePoints = 8;
+    }
 
     // 1. Attributs
     const armCfg = isLogi ? LOGIDROIDE_ARMATURES[this.state.logiArmature] : null;
@@ -464,7 +491,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
         canDec: !isLogi && !def.isFortune && invested > 0
       };
     }
-    const attrRemaining = Math.max(0, budget.attributPoints - attrSpent);
+    const attrRemaining = budget.attributPoints - attrSpent;
     for (const def of ATTRIBUT_DEFS) {
       if (attrRemaining <= 0) attributs[def.key].canInc = false;
     }
@@ -539,9 +566,23 @@ export class LoreAndLegacyCharacterCreator extends Application {
     const memoireMax = isLogi ? Math.min(18, 9 + memoireBonus) : 9;
 
     // 5. Dotations de départ & Boutique
+    const hasArmureFamiliale = !isLogi && allTraits.some(t => t.norm.includes("armure familiale"));
     const startingGrants = [];
     if (!isLogi) {
+      if (hasArmureFamiliale) {
+        const famChoices = ["Armure de cuir clouté", "Combinaison renforcée"];
+        startingGrants.push({
+          id: "armure_familiale",
+          capaciteKey: "",
+          label: "Armure Familiale (Trait)",
+          pack: "lore-and-legacy.armures",
+          choices: famChoices,
+          selected: this.state.startingGearChoices["armure_familiale"] || famChoices[0],
+          hasMultipleChoices: true
+        });
+      }
       for (const g of STARTING_GEAR_BY_CAPACITE) {
+        if (hasArmureFamiliale && (g.id === "armure_legere" || g.id === "armure_lourde")) continue;
         if (Number(activeCapaScoresByNorm[g.capaciteKey] || 0) > 0) {
           const currentChoice = this.state.startingGearChoices[g.id] || g.choices[0];
           startingGrants.push({
@@ -556,42 +597,49 @@ export class LoreAndLegacyCharacterCreator extends Application {
     const hasArmorGrantOrTrait = !isLogi && (
       Number(activeCapaScoresByNorm["armure legere"] || 0) > 0 ||
       Number(activeCapaScoresByNorm["armure lourde"] || 0) > 0 ||
-      allTraits.some(t => t.norm.includes("armure familiale"))
+      hasArmureFamiliale
     );
 
-    const startingTaels = budget.baseTaels + bonusTaelsFromTraits;
+    const hasHeritage = !isLogi && allTraits.some(t => t.norm.includes("heritage"));
+    const startingAstres = allTraits.some(t => t.norm.includes("pupille de la guilde")) ? 5 : 0;
+    const startingTaels = (hasHeritage ? 500 : budget.baseTaels) + bonusTaelsFromTraits;
     const cartCost = this.state.cart.reduce((s, it) => s + (Number(it.prix || 0) * Number(it.qty || 1)), 0);
     const taelsRemaining = startingTaels - cartCost;
 
     // Estimation du Bagage
     let bagageUsed = isLogi ? 0 : 2; // Rations (1) + Sac de voyage (1)
     if (!isLogi && !hasArmorGrantOrTrait) bagageUsed += 1; // Vêtements de voyage
+    if (allTraits.some(t => t.norm === "prepare" || t.norm.startsWith("prepare ") || t.norm === "preparee")) {
+      bagageUsed += 1;
+    }
     for (const g of startingGrants) {
       const refObj = this._findStartingGearItem(g.pack, g.selected);
       bagageUsed += Number(refObj?.system?.encombrement ?? 1);
     }
     for (const it of this.state.cart) {
-      bagageUsed += Number(it.encombrement || 0) * Number(it.qty || 1);
+      const isStackedSingle = it.type === "consommable" || (it.type === "materiel" && !it.doc?.system?.illimite);
+      bagageUsed += Number(it.encombrement || 0) * (isStackedSingle ? 1 : Number(it.qty || 1));
     }
     let bagageMax = 9 + compBagage;
     if (allTraits.some(t => t.norm.includes("bete de somme"))) bagageMax += 3;
     if (allTraits.some(t => t.norm.includes("sciatique"))) bagageMax = 5;
     bagageMax = Math.min(18, bagageMax);
 
-    // 6. Magie & Spiritisme
-    const hasMagicStep = sorcellerieScore > 0 || spiritismeScore > 0;
+    // 6. Magie & Spiritisme (+ Parchemin Empoché : 2 sorts ≤ 3 PM chacun)
+    const hasParchemin = allTraits.some(t => t.norm.includes("parchemin empoche"));
+    const hasMagicStep = sorcellerieScore > 0 || spiritismeScore > 0 || hasParchemin;
     const disc = attributs.discernement.total;
     const car = attributs.caractere.total;
-    const spellMaxCount = sorcellerieScore > 0 ? disc : 0;
-    const spellMaxSinglePM = sorcellerieScore > 0 ? disc * 2 : 0;
-    const spellMaxTotalPM = sorcellerieScore > 0 ? 12 : 0;
+    const spellMaxCount = (sorcellerieScore > 0 ? disc : 0) + (hasParchemin ? 2 : 0);
+    const spellMaxSinglePM = sorcellerieScore > 0 ? Math.max(disc * 2, hasParchemin ? 3 : 0) : (hasParchemin ? 3 : 0);
+    const spellMaxTotalPM = (sorcellerieScore > 0 ? 12 : 0) + (hasParchemin ? 6 : 0);
     const spellSelectedCount = this.state.selectedSpells.length;
     const spellSelectedPM = this.state.selectedSpells.reduce((s, sp) => s + Number(sp.coutPM || 0), 0);
 
     const invocMaxCount = spiritismeScore > 0 ? Math.ceil(car / 2) : 0;
     const invocSelectedCount = this.state.selectedInvocations.length;
 
-    // 7. Caractéristiques secondaires estimées (aperçu en direct)
+    // 7. Caractéristiques secondaires estimées (aperçu en direct — aligné sur actor.mjs)
     const rob = attributs.robustesse.total;
     const vig = attributs.vigueur.total;
     const mai = attributs.maitrise.total;
@@ -604,14 +652,72 @@ export class LoreAndLegacyCharacterCreator extends Application {
     const esq = Number(activeCapaScoresByNorm["esquive"] || 0);
     const espCrit = Number(activeCapaScoresByNorm["esprit critique"] || 0);
 
-    const pvMax = Math.max(1, (rob + vig) * 2 + endur);
-    const pmMax = Math.max(0, (car + disc) + conc + (myst * 2));
-    const rdcMax = Math.max(1, fort + vig);
-    const sb = Math.max(0, (rob * 2) + endur);
-    const resPhys = Math.max(0, (rob * 3) + esq + compResPhys + (!isLogi && !hasArmorGrantOrTrait ? 1 : 0));
-    const resMag = Math.max(0, (disc + mai) * 2 + conc + esq + compResMag);
-    const resMent = Math.max(0, (car + pre) * 2 + espCrit + compResMent);
-    const rapidite = Math.max(1, mai + vig + compRapidite);
+    let bonusPVTraits = 0;
+    let bonusPMTraits = 0;
+    let bonusSBTraits = 0;
+    let divSBTraits = false;
+    let bonusResPhysTraits = 0;
+    let modResPhysTraits = 0;
+    let bonusResMagTraits = 0;
+    let bonusResMentTraits = 0;
+    let multResMentTraits = 1;
+    let divResPhysTraits = false;
+    let divResMagTraits = false;
+    let divResMentTraits = false;
+    let bonusRapiditeTraits = 0;
+    let multRDC = 1;
+
+    for (const tr of allTraits) {
+      const n = tr.norm;
+      if (n.includes("artificiel")) { bonusResPhysTraits += 6; bonusSBTraits += 4; }
+      if (n.includes("biomecanique")) { bonusResPhysTraits += 2; bonusPVTraits += 2; }
+      if (n.includes("blinde")) bonusResPhysTraits += 3;
+      if (n.includes("cuir solide")) bonusResPhysTraits += 2;
+      if (n.includes("hardi")) bonusPVTraits += 2;
+      if (n.includes("increvable")) multRDC = 2;
+      if (n.includes("opiniatre")) bonusResMentTraits += 2;
+      if (n.includes("code de conduite")) bonusResMentTraits += 2;
+      if (n.includes("source de magie")) bonusPMTraits += 4;
+      if (n.includes("tatouages protecteurs")) bonusResMagTraits += 2;
+      if (n.includes("veloce")) bonusRapiditeTraits += 2;
+      if (n.includes("zazou")) bonusResMentTraits += 4;
+      if (n.includes("casse-cou") || n.includes("casse cou")) {
+        modResPhysTraits -= 3;
+        bonusResMagTraits -= 3;
+        bonusResMentTraits -= 3;
+      }
+      if (n.includes("cerebral")) {
+        modResPhysTraits -= 3;
+        bonusResMagTraits -= 3;
+        bonusResMentTraits -= 3;
+      }
+      if (n.includes("hyperactif")) { bonusRapiditeTraits += 2; bonusResMentTraits -= 2; }
+      if (n.includes("implant bionique") && n.includes("jambe")) bonusRapiditeTraits += 1;
+      if (n.includes("implant bionique") && n.includes("tete")) bonusPMTraits -= 4;
+      if (n.includes("implant bionique") && n.includes("torse")) bonusPVTraits -= 4;
+      if (/(?:^|\s)incarne(?:\s|$)/.test(n)) bonusResMentTraits += 5;
+      if (n.includes("insensible")) multResMentTraits *= 2;
+      if (n.includes("logiciel experimental")) divResMentTraits = true;
+      if (n.includes("narcissique")) { divResPhysTraits = true; divResMagTraits = true; divResMentTraits = true; }
+      if (n.includes("sale caractere")) divResMentTraits = true;
+      if (/(?:^|\s)senior(?:\s|$)/.test(n)) divSBTraits = true;
+      if (n.includes("trouble de l'attention")) { bonusRapiditeTraits += 2; divResMentTraits = true; }
+    }
+
+    const pvMax = Math.max(1, (rob + vig) * 2 + endur + bonusPVTraits);
+    const pmMax = Math.max(0, (car + disc) + conc + (myst * 2) + bonusPMTraits);
+    const rdcMax = Math.max(1, (fort + vig) * multRDC);
+    let sb = Math.max(0, (rob * 2) + endur + bonusSBTraits);
+    if (divSBTraits) sb = Math.ceil(sb / 2);
+
+    let resPhys = Math.max(0, (rob * 3) + bonusResPhysTraits + modResPhysTraits + esq + compResPhys + (!isLogi && !hasArmorGrantOrTrait ? 1 : 0));
+    let resMag = Math.max(0, (disc + mai) * 2 + conc + esq + bonusResMagTraits + compResMag);
+    let resMent = Math.max(0, ((car + pre) * 2 + espCrit + bonusResMentTraits + compResMent) * multResMentTraits);
+    if (divResPhysTraits) resPhys = Math.ceil(resPhys / 2);
+    if (divResMagTraits) resMag = Math.ceil(resMag / 2);
+    if (divResMentTraits) resMent = Math.ceil(resMent / 2);
+
+    const rapidite = Math.max(1, mai + vig + bonusRapiditeTraits + compRapidite);
 
     return {
       peuple,
@@ -645,6 +751,8 @@ export class LoreAndLegacyCharacterCreator extends Application {
       startingGrants,
       hasArmorGrantOrTrait,
       startingTaels,
+      startingAstres,
+      hasParchemin,
       cartCost,
       taelsRemaining,
       bagageUsed,
@@ -688,7 +796,8 @@ export class LoreAndLegacyCharacterCreator extends Application {
         if (!this.state.logiArmature) issues.push("Choisissez une Armature.");
         if (!this.state.logiFonction) issues.push("Choisissez une Fonction.");
       } else {
-        if (summary.attrRemaining > 0) issues.push(`Il vous reste ${summary.attrRemaining} point(s) d'Attribut à répartir.`);
+        if (summary.attrRemaining < 0) issues.push(`Budget d'Attributs dépassé de ${Math.abs(summary.attrRemaining)} point(s).`);
+        else if (summary.attrRemaining > 0) issues.push(`Il vous reste ${summary.attrRemaining} point(s) d'Attribut à répartir.`);
       }
     } else if (step === 3) {
       if (summary.traitRemaining < 0) issues.push("Budget de points de Traits dépassé.");
@@ -763,13 +872,11 @@ export class LoreAndLegacyCharacterCreator extends Application {
       capasText: f.capacites.map(c => `${c.name} ${c.valeur}`).join(", ")
     }));
 
-    // Préparation Traits filtrés (Étape 3)
-    const traitQuery = normalizePeupleText(this.state.traitFilter);
+    // Préparation Traits (filtrage texte côté DOM dans activateListeners pour ne pas perdre la liste au re-render)
     const originNorms = new Set(summary.originTraits.all.map(t => t.norm));
     const selectedTraitIds = new Set(this.state.selectedTraits.map(t => t.id));
     const availableTraits = this._catalog.traits
       .filter(t => (this.state.traitTab === "linguistiques" ? t.isLinguistic : !t.isLinguistic))
-      .filter(t => !traitQuery || t.norm.includes(traitQuery) || normalizePeupleText(t.description).includes(traitQuery))
       .map(t => {
         const isOrigin = originNorms.has(t.norm);
         const isSelected = selectedTraitIds.has(t.id);
@@ -791,11 +898,9 @@ export class LoreAndLegacyCharacterCreator extends Application {
         return { ...t, cout: effCost, isOrigin, isSelected, allowed, reason };
       });
 
-    // Préparation Capacités filtrées (Étape 4)
-    const capaQuery = normalizePeupleText(this.state.capaFilter);
+    // Préparation Capacités (Étape 4 — filtrage texte côté DOM)
     const attrLabels = Object.fromEntries(ATTRIBUT_DEFS.map(a => [a.key, a.short]));
     const capacitesList = this._catalog.capacites
-      .filter(c => !capaQuery || c.norm.includes(capaQuery))
       .map(c => {
         const isLockedFn = summary.isLogidroide && summary.fnCapaNorms.has(c.norm);
         const fnDef = isLockedFn ? summary.fnCapacites.find(fc => fc.norm === c.norm) : null;
@@ -804,8 +909,9 @@ export class LoreAndLegacyCharacterCreator extends Application {
           ? { allowed: false, reason: "Définie par la Fonction du Logidroïde" }
           : checkCapaciteAllowedForCreation(c.name, summary.peuple?.norm || "", summary.isLogidroide);
 
+        const minScore = c.isPassion ? 1 : 0;
         const canInc = !isLockedFn && check.allowed && score < summary.budget.capaciteMax && summary.capaRemaining > 0;
-        const canDec = !isLockedFn && score > 0;
+        const canDec = !isLockedFn && score > minScore;
 
         return {
           ...c,
@@ -830,10 +936,8 @@ export class LoreAndLegacyCharacterCreator extends Application {
       canAdd: this.state.selectedComposants.length < 2
     }));
 
-    // Préparation Boutique (Étape 5)
-    const shopQuery = normalizePeupleText(this.state.shopFilter);
+    // Préparation Boutique (Étape 5 — filtrage texte côté DOM)
     const shopItems = (this._catalog.shop[this.state.shopCategory] || [])
-      .filter(it => !shopQuery || it.norm.includes(shopQuery) || normalizePeupleText(it.meta).includes(shopQuery))
       .filter(it => !this.state.shopAffordableOnly || it.prix <= summary.taelsRemaining)
       .map(it => ({
         ...it,
@@ -1067,13 +1171,17 @@ export class LoreAndLegacyCharacterCreator extends Application {
       this.render(false);
     });
 
-    html.find(".cc-trait-search").on("input", ev => {
-      this.state.traitFilter = ev.currentTarget.value;
+    const applyTraitSearch = () => {
       const q = normalizePeupleText(this.state.traitFilter);
       html.find(".cc-trait-item").each((_, el) => {
         const hay = normalizePeupleText(el.dataset.search || "");
         el.style.display = (!q || hay.includes(q)) ? "" : "none";
       });
+    };
+    applyTraitSearch();
+    html.find(".cc-trait-search").on("input", ev => {
+      this.state.traitFilter = ev.currentTarget.value;
+      applyTraitSearch();
     });
 
     html.find(".cc-trait-add").click(async ev => {
@@ -1093,23 +1201,17 @@ export class LoreAndLegacyCharacterCreator extends Application {
       let configData = {};
 
       if (tr.configType === "handicap") {
-        const choice = await this._promptHandicap();
+        const choice = await promptHandicapAttribut();
         if (!choice) return;
         customName = `Handicap (${choice.label})`;
         configData = { handicapAttr: choice.key };
       } else if (tr.configType === "bogue") {
-        const choice = await this._promptBogue();
+        const choice = await promptBogueCapacites();
         if (!choice) return;
         customName = `Bogué (${choice.fortune} ▲ / ${choice.adversite} ▼)`;
         configData = { bogueFortune: choice.fortune, bogueAdversite: choice.adversite };
-      } else if (["addiction", "obsession", "phobie", "adoption"].includes(tr.configType)) {
-        const labels = {
-          addiction: { title: "Trait : Addiction", label: "Substance concernée :", placeholder: "Ex : Carline, alcool..." },
-          obsession: { title: "Trait : Obsession", label: "Objet de l'obsession :", placeholder: "Ex : Reliques arcanotech..." },
-          phobie: { title: "Trait : Phobie", label: "Objet de la phobie :", placeholder: "Ex : Ixodards, machines..." },
-          adoption: { title: "Trait : Adoption Interespèces", label: "Peuple d'adoption :", placeholder: "Ex : Ælfyns, Dakti..." }
-        };
-        const val = await this._promptPrecision(labels[tr.configType]);
+      } else if (TRAIT_PRECISION_CONFIGS[tr.configType]) {
+        const val = await promptTraitPrecision(TRAIT_PRECISION_CONFIGS[tr.configType]);
         if (val === null) return;
         if (val) customName = `${tr.name.replace(/\s*\([^)]*\)\s*$/, "")} (${val})`;
       }
@@ -1134,18 +1236,31 @@ export class LoreAndLegacyCharacterCreator extends Application {
       const idx = Number(ev.currentTarget.dataset.index);
       if (Number.isInteger(idx) && idx >= 0 && idx < this.state.selectedTraits.length) {
         this.state.selectedTraits.splice(idx, 1);
+        // Revérifie les Traits dépendants (ex: Électronique nécessitant 2 Implants bioniques)
+        const peuple = this._getSelectedPeuple();
+        const origin = this._getOriginTraits(peuple);
+        const revalidated = [];
+        for (const tr of this.state.selectedTraits) {
+          const check = checkTraitAllowedForCreation(tr.name, peuple?.norm || "", Boolean(peuple?.isLogidroide), [...origin.all, ...revalidated]);
+          if (check.allowed) revalidated.push(tr);
+        }
+        this.state.selectedTraits = revalidated;
         this.render(false);
       }
     });
 
     // Étape 4 : Capacités
-    html.find(".cc-capa-search").on("input", ev => {
-      this.state.capaFilter = ev.currentTarget.value;
+    const applyCapaSearch = () => {
       const q = normalizePeupleText(this.state.capaFilter);
       html.find(".cc-capa-row").each((_, el) => {
         const hay = normalizePeupleText(el.dataset.search || "");
         el.style.display = (!q || hay.includes(q)) ? "" : "none";
       });
+    };
+    applyCapaSearch();
+    html.find(".cc-capa-search").on("input", ev => {
+      this.state.capaFilter = ev.currentTarget.value;
+      applyCapaSearch();
     });
 
     html.find(".cc-passion-input").on("input", ev => {
@@ -1164,8 +1279,10 @@ export class LoreAndLegacyCharacterCreator extends Application {
 
     html.find(".cc-capa-dec").click(ev => {
       const id = ev.currentTarget.dataset.capaId;
+      const cap = this._catalog.capacites.find(c => c.id === id);
+      const minScore = cap?.isPassion ? 1 : 0;
       const cur = Number(this.state.capaciteScores[id] || 0);
-      if (cur > 0) {
+      if (cur > minScore) {
         if (cur === 1) delete this.state.capaciteScores[id];
         else this.state.capaciteScores[id] = cur - 1;
         this.render(false);
@@ -1200,13 +1317,17 @@ export class LoreAndLegacyCharacterCreator extends Application {
       this.render(false);
     });
 
-    html.find(".cc-shop-search").on("input", ev => {
-      this.state.shopFilter = ev.currentTarget.value;
+    const applyShopSearch = () => {
       const q = normalizePeupleText(this.state.shopFilter);
       html.find(".cc-shop-row").each((_, el) => {
         const hay = normalizePeupleText(el.dataset.search || "");
         el.style.display = (!q || hay.includes(q)) ? "" : "none";
       });
+    };
+    applyShopSearch();
+    html.find(".cc-shop-search").on("input", ev => {
+      this.state.shopFilter = ev.currentTarget.value;
+      applyShopSearch();
     });
 
     html.find(".cc-shop-affordable").change(ev => {
@@ -1350,9 +1471,12 @@ export class LoreAndLegacyCharacterCreator extends Application {
         ui.notifications.warn(`Création incomplète : ${issues[0]}`);
         return;
       }
-      const confirmed = await Dialog.confirm({
-        title: "Création incomplète (Mode MJ)",
-        content: `<p>Certains points ne sont pas encore complétés :</p><ul>${issues.map(i => `<li>${foundry.utils.escapeHTML(i)}</li>`).join("")}</ul><p>Créer le personnage quand même ?</p>`
+      const confirmed = await foundry.applications.api.DialogV2.confirm({
+        window: { title: "Création incomplète (Mode MJ)" },
+        rejectClose: false,
+        content: `<div class="lnl-dialog-box"><p style="margin: 0 0 6px;">Certains points ne sont pas encore complétés :</p><ul style="margin: 0 0 8px 18px;">${issues.map(i => `<li>${foundry.utils.escapeHTML(i)}</li>`).join("")}</ul><p style="margin: 0;">Créer le personnage quand même ?</p></div>`,
+        yes: { icon: "fas fa-check", label: "Créer quand même" },
+        no: { icon: "fas fa-times", label: "Revenir", default: true }
       });
       if (!confirmed) return;
     }
@@ -1371,7 +1495,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
         img: this.state.img || "icons/svg/mystery-man.svg",
         system: {
           taels: Math.max(0, summary.taelsRemaining),
-          astres: 0,
+          astres: Number(summary.startingAstres || 0),
           culture: cultureName,
           logidroide: {
             armature: isLogi ? this.state.logiArmature : "",
@@ -1476,22 +1600,23 @@ export class LoreAndLegacyCharacterCreator extends Application {
         itemsToCreate.push(cObj);
       }
 
-      // 6. Armes naturelles automatiques
+      // 6. Armes naturelles automatiques (équipées seulement si aucune arme de dotation n'est fournie)
       const allTraitNorms = summary.allTraits.map(t => t.norm);
+      const hasWeaponGrant = !isLogi && summary.startingGrants.some(g => g.pack === "lore-and-legacy.armes");
       const hasPoingsAcier = allTraitNorms.some(n => n.includes("poings d'acier"));
       if (hasPoingsAcier) {
         itemsToCreate.push({
           name: "Poings d'acier",
           type: "arme",
           img: "icons/skills/melee/unarmed-punch-fist.webp",
-          system: { degats: "1d8 + @attributs.vigueur.total", typeArme: "melee", mains: "1M", equipe: true, encombrement: 0 }
+          system: { degats: "1d8 + @attributs.vigueur.total", typeArme: "melee", mains: "1M", equipe: !hasWeaponGrant, encombrement: 0 }
         });
       } else {
         itemsToCreate.push({
           name: "Mains nues",
           type: "arme",
           img: "icons/skills/melee/unarmed-punch-fist.webp",
-          system: { degats: "(1d8 + @attributs.vigueur.total) / 2", typeArme: "melee", mains: "1M", equipe: true, encombrement: 0 }
+          system: { degats: "(1d8 + @attributs.vigueur.total) / 2", typeArme: "melee", mains: "1M", equipe: !hasWeaponGrant, encombrement: 0 }
         });
       }
 
@@ -1501,7 +1626,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
           type: "arme",
           img: "icons/creatures/abilities/mouth-teeth-human.webp",
           flags: { "lore-and-legacy": { isRacialWeapon: true } },
-          system: { degats: "1d8 + @attributs.vigueur.total - 1", typeArme: "melee", mains: "1M", equipe: true, encombrement: 0 }
+          system: { degats: "1d8 + @attributs.vigueur.total - 1", typeArme: "melee", mains: "1M", equipe: false, encombrement: 0 }
         });
       }
 
@@ -1511,7 +1636,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
           type: "arme",
           img: "icons/svg/combat.svg",
           flags: { "lore-and-legacy": { isRacialWeapon: true } },
-          system: { degats: "1d8", typeArme: "melee", mains: "1M", equipe: true, encombrement: 0 }
+          system: { degats: "1d8", typeArme: "melee", mains: "1M", equipe: false, encombrement: 0 }
         });
       }
 
@@ -1522,7 +1647,7 @@ export class LoreAndLegacyCharacterCreator extends Application {
         itemsToCreate.push(cObj);
       }
 
-      // 8. Dotations gratuites (Peuples classiques)
+      // 8. Dotations gratuites (Peuples classiques — respecte l'exclusivité 1 arme / 1 armure principale / 1 bouclier)
       if (!isLogi) {
         const rationsObj = this._findStartingGearItem("lore-and-legacy.consommables", "Rations");
         if (rationsObj) {
@@ -1543,11 +1668,32 @@ export class LoreAndLegacyCharacterCreator extends Application {
             itemsToCreate.push(vetObj);
           }
         }
+        let equippedWeaponCount = 0;
+        let hasEquippedMainArmor = false;
+        let hasEquippedShield = false;
         for (const g of summary.startingGrants) {
           const gObj = this._findStartingGearItem(g.pack, g.selected);
           if (gObj) {
             delete gObj._id;
-            foundry.utils.setProperty(gObj, "system.equipe", true);
+            let shouldEquip = false;
+            if (gObj.type === "arme") {
+              if (equippedWeaponCount === 0) {
+                shouldEquip = true;
+                equippedWeaponCount++;
+              }
+            } else if (gObj.type === "armure") {
+              const cat = gObj.system?.type;
+              if (cat === "bouclier" && !hasEquippedShield) {
+                shouldEquip = true;
+                hasEquippedShield = true;
+              } else if (["legere", "lourde"].includes(cat) && !hasEquippedMainArmor) {
+                shouldEquip = true;
+                hasEquippedMainArmor = true;
+              } else if (cat === "accessoire") {
+                shouldEquip = true;
+              }
+            }
+            foundry.utils.setProperty(gObj, "system.equipe", shouldEquip);
             itemsToCreate.push(gObj);
           }
         }
@@ -1564,6 +1710,9 @@ export class LoreAndLegacyCharacterCreator extends Application {
           } else if (!obj.system?.illimite) {
             const baseUsages = Number(obj.system?.usagesMax || 1);
             foundry.utils.setProperty(obj, "system.usagesMax", baseUsages * entry.qty);
+          } else {
+            const baseQty = Number(obj.system?.quantite || 1);
+            foundry.utils.setProperty(obj, "system.quantite", baseQty * entry.qty);
           }
           itemsToCreate.push(obj);
         } else {
@@ -1575,12 +1724,16 @@ export class LoreAndLegacyCharacterCreator extends Application {
         }
       }
 
-      // 10. Sortilèges & Invocations
-      for (const sp of this.state.selectedSpells) {
-        if (sp.doc) itemsToCreate.push(cloneClean(sp.doc));
+      // 10. Sortilèges & Invocations (uniquement si le personnage a bien Sorcellerie / Spiritisme > 0)
+      if (summary.spellMaxCount > 0) {
+        for (const sp of this.state.selectedSpells) {
+          if (sp.doc) itemsToCreate.push(cloneClean(sp.doc));
+        }
       }
-      for (const inv of this.state.selectedInvocations) {
-        if (inv.doc) itemsToCreate.push(cloneClean(inv.doc));
+      if (summary.invocMaxCount > 0) {
+        for (const inv of this.state.selectedInvocations) {
+          if (inv.doc) itemsToCreate.push(cloneClean(inv.doc));
+        }
       }
 
       if (itemsToCreate.length > 0) {
@@ -1604,80 +1757,5 @@ export class LoreAndLegacyCharacterCreator extends Application {
     } finally {
       this._creating = false;
     }
-  }
-
-  // --- POPUPS INTERACTIFS POUR LES TRAITS PARAMÉTRABLES ---
-  _promptHandicap() {
-    const opts = ATTRIBUT_DEFS.filter(a => !a.isFortune);
-    const optionsHtml = opts.map(o => `<option value="${o.key}">${o.label}</option>`).join("");
-    return new Promise(resolve => {
-      let done = false;
-      const finish = v => { if (!done) { done = true; resolve(v); } };
-      new Dialog({
-        title: "Trait : Handicap",
-        content: `<form><p style="font-size:12px;">Choisissez l'Attribut qui subira <b>-2</b> (hors Fortune). Le bonus de <b>+1 Fortune</b> est automatique.</p>
-          <select id="cc-handicap-attr" style="width:100%;height:28px;">${optionsHtml}</select></form>`,
-        buttons: {
-          ok: { icon: '<i class="fas fa-check"></i>', label: "Valider", callback: html => finish(opts.find(o => o.key === html.find("#cc-handicap-attr").val()) || null) },
-          cancel: { icon: '<i class="fas fa-times"></i>', label: "Annuler", callback: () => finish(null) }
-        },
-        default: "ok",
-        close: () => finish(null)
-      }).render(true);
-    });
-  }
-
-  _promptBogue() {
-    const names = this._catalog.capacites.filter(c => !c.passif).map(c => c.name);
-    const build = (sel) => names.map((n, i) => `<option value="${foundry.utils.escapeHTML(n)}" ${i === sel ? "selected" : ""}>${foundry.utils.escapeHTML(n)}</option>`).join("");
-    return new Promise(resolve => {
-      let done = false;
-      const finish = v => { if (!done) { done = true; resolve(v); } };
-      new Dialog({
-        title: "Trait : Bogué",
-        content: `<form>
-          <div style="margin-bottom:8px;"><label style="font-weight:bold;color:#2a7b36;">Capacité avec Fortune (▲) :</label>
-          <select id="cc-bogue-f" style="width:100%;height:28px;">${build(0)}</select></div>
-          <div><label style="font-weight:bold;color:#b32424;">Capacité avec Adversité (▼) :</label>
-          <select id="cc-bogue-a" style="width:100%;height:28px;">${build(names.length > 1 ? 1 : 0)}</select></div>
-        </form>`,
-        buttons: {
-          ok: {
-            icon: '<i class="fas fa-check"></i>',
-            label: "Valider",
-            callback: html => {
-              const fortune = html.find("#cc-bogue-f").val();
-              const adversite = html.find("#cc-bogue-a").val();
-              if (!fortune || !adversite || fortune === adversite) {
-                ui.notifications.warn("Choisissez deux Capacités différentes.");
-                return finish(null);
-              }
-              finish({ fortune, adversite });
-            }
-          },
-          cancel: { icon: '<i class="fas fa-times"></i>', label: "Annuler", callback: () => finish(null) }
-        },
-        default: "ok",
-        close: () => finish(null)
-      }).render(true);
-    });
-  }
-
-  _promptPrecision({ title, label, placeholder }) {
-    return new Promise(resolve => {
-      let done = false;
-      const finish = v => { if (!done) { done = true; resolve(v); } };
-      new Dialog({
-        title,
-        content: `<form><label style="font-weight:bold;">${label}</label>
-          <input type="text" id="cc-precision-val" placeholder="${foundry.utils.escapeHTML(placeholder)}" style="width:100%;height:28px;margin-top:4px;" autofocus /></form>`,
-        buttons: {
-          ok: { icon: '<i class="fas fa-check"></i>', label: "Valider", callback: html => finish(String(html.find("#cc-precision-val").val() || "").trim()) },
-          cancel: { icon: '<i class="fas fa-times"></i>', label: "Annuler", callback: () => finish(null) }
-        },
-        default: "ok",
-        close: () => finish(null)
-      }).render(true);
-    });
   }
 }

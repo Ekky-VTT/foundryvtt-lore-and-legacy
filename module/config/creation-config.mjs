@@ -91,7 +91,7 @@ export const TRAIT_PEUPLE_CREATION_RULES = [
   { test: (n) => n.includes("precoce"), forbidden: ["desincarne", "logidroide"], reason: "Interdit aux Désincarnés et Logidroïdes" },
   { test: (n) => /(?:^|\s)senior(?:\s|$)/.test(n), forbidden: ["desincarne", "logidroide"], reason: "Interdit aux Désincarnés et Logidroïdes" },
   { test: (n) => n.includes("ecole de la vie"), forbidden: ["logidroide"], reason: "Interdit aux Logidroïdes" },
-  { test: (n) => n.includes("ambidextre"), forbidden: ["logidroide"], reason: "Ne peut pas être acquis par un Logidroïde à la création (Compagnon p. 29 & 41)" }
+  { test: (n) => n.includes("ambidextre"), forbidden: ["logidroide"], creationOnly: true, reason: "Ne peut pas être acquis par un Logidroïde à la création (Compagnon p. 29 & 41)" }
 ];
 
 /**
@@ -202,27 +202,45 @@ export function extractTraitConfigType(traitName) {
 const WORD_TO_NUM = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4 };
 const KNOWN_TRAIT_CAPA_BONUS = {
   "candide": 2,
-  "agoraphobe": 1,
-  "claustrophobe": 1,
-  "ochlophobe": 1,
-  "fameleque": 2,
-  "famelique": 2,
   "frele": 2,
-  "main lourde": 2,
+  "ingenu": 2,
   "maladroit": 2,
   "moche": 2,
-  "ingenu": 2,
-  "ostracise": 1
+  "rat de bibliotheque": 2,
+  "handicap": 2,
+  "identite secrete": 4,
+  "logiciel experimental": 4,
+  "lourd passif": 2,
+  "senior": 4,
+  "autodidacte": -2
 };
 
 export function extractTraitBonusCapacitePoints(traitDoc) {
+  const nameNorm = normalizePeupleText(traitDoc?.name || "");
+
+  // École de la Vie et Précoce remplacent les budgets globaux (gérés directement dans _computeSummary)
+  if (nameNorm.includes("ecole de la vie") || nameNorm.includes("precoce")) return 0;
+
+  // Table officielle vérifiée (Livre de base + Compagnon)
+  for (const [key, val] of Object.entries(KNOWN_TRAIT_CAPA_BONUS)) {
+    if (nameNorm === key || nameNorm.startsWith(`${key} (`) || nameNorm.startsWith(`${key} `)) {
+      return val;
+    }
+  }
+
+  // Fallback pour Traits personnalisés / maison décrits dans leur fiche
   const rawHtml = String(traitDoc?.system?.description || "");
   const plain = normalizePeupleText(rawHtml.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "));
 
+  const negMatch = plain.match(/(\d+|un|une|deux|trois|quatre)\s*points?\s*en\s+moins[^.]{0,50}?capacite/);
+  if (negMatch) {
+    const val = Number(negMatch[1]) || WORD_TO_NUM[negMatch[1]] || 0;
+    if (val > 0 && val <= 6) return -val;
+  }
+
   const patterns = [
     /\+\s*(\d+)\s*points?\s*(?:de\s+creation\s+)?(?:supplementaires?\s+)?(?:de\s+|en\s+|pour\s+acquerir\s+(?:davantage\s+de\s+)?)capacite/,
-    /(?:gagne|octroie|beneficie\s+de|recoit|confere)[^.]{0,60}?(\d+|un|une|deux|trois|quatre)\s*points?\s*(?:de\s+creation\s+)?(?:supplementaires?\s+)?(?:de\s+|en\s+|pour\s+acquerir\s+(?:davantage\s+de\s+)?)capacite/,
-    /(\d+|un|une|deux|trois|quatre)\s*points?\s*(?:de\s+creation\s+)?(?:supplementaires?\s+)?(?:de\s+|pour\s+acquerir\s+(?:davantage\s+de\s+)?)capacite/
+    /(?:gagne|octroie|beneficie\s+de|recoit|confere)[^.]{0,60}?(\d+|un|une|deux|trois|quatre)\s*points?\s*supplementaires?[^.]{0,50}?capacite/
   ];
 
   for (const re of patterns) {
@@ -234,8 +252,6 @@ export function extractTraitBonusCapacitePoints(traitDoc) {
     }
   }
 
-  const nameNorm = normalizePeupleText(traitDoc?.name || "");
-  if (KNOWN_TRAIT_CAPA_BONUS[nameNorm]) return KNOWN_TRAIT_CAPA_BONUS[nameNorm];
   return 0;
 }
 

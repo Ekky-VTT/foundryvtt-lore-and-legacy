@@ -1,33 +1,28 @@
-<form class="{{cssClass}} flexcol" autocomplete="off" style="height: 100%; display: flex; flex-direction: column; overflow: hidden;">
-
-    <header class="sheet-header" style="flex: 0 0 auto; display: flex; gap: 10px; margin-bottom: 10px; border-bottom: 2px solid #c19a5b; padding-bottom: 10px;">
-        <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="width: 64px; height: 64px; object-fit: cover; border-radius: 5px; background: rgba(0,0,0,0.3);"/>
-        <div style="flex: 1; display: flex; flex-direction: column; justify-content: space-between;">
-            <h1 style="margin: 0; border: none;">
-                <input name="name" type="text" value="{{item.name}}" placeholder="Nom du Trait" {{#unless editable}}disabled{{/unless}} style="color: white; font-weight: bold; background: rgba(0, 0, 0, 0.2); border: 1px solid transparent; width: 100%; padding-left: 5px; border-radius: 3px;"/>
-            </h1>
-            <div style="display: flex; flex-wrap: wrap; gap: 15px; align-items: center; margin-top: 5px; font-size: 12px; font-weight: bold;">
-                <label style="display: flex; align-items: center; gap: 5px;" title="Coût en Points de Création">
-                    Coût (Pts de Création) :
-                    <input type="number" name="system.cout" value="{{system.cout}}" {{#unless editable}}disabled{{/unless}} style="width: 45px; color: white; text-align: center; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(193, 154, 91, 0.6); border-radius: 3px;"/>
-                </label>
-                {{#if editable}}
-                <label style="display: flex; align-items: center; gap: 5px; cursor: pointer; color: #e2c98d;" title="Si décoché, ce Trait ne pourra jamais être soigné (ex: Biomécanique, Héliophile, ou bénéfique)">
-                    <input type="checkbox" name="system.soignable" {{checked system.soignable}} style="width: 14px; height: 14px; margin: 0; accent-color: #c19a5b;"/>
-                    <span>Soignable</span>
-                </label>
-                {{/if}}
-            </div>
-        </div>
-    </header>
-
-    <div class="sheet-content" style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: hidden;">
-        <!-- ZONE DE DESCRIPTION ÉTIRABLE -->
-        <div class="form-group lore-editor-fix">
-            <label style="font-weight: bold; margin-bottom: 5px; flex: 0 0 auto; color: #0e3a47; border-bottom: 1px solid #c19a5b;">Description & Effets :</label>
-            <div class="editor-container">
-                {{editor enrichedDescription target="system.description" button=true owner=owner editable=editable engine="prosemirror"}}
-            </div>
-        </div>
+<form class="{{cssClass}} lnl-item-form" autocomplete="off">
+  <header class="sheet-header">
+    <img src="{{item.img}}" data-edit="img" title="{{item.name}}" class="lnl-header-avatar" />
+    <div style="flex: 1; min-width: 0;">
+      <h1>
+        <input name="name" type="text" value="{{item.name}}" placeholder="Nom du Trait" class="lnl-header-title" {{#unless editable}}disabled{{/unless}} />
+      </h1>
+      <div class="lnl-header-meta">
+        <label title="Coût en Points de Création">Coût (Pts de Création) :
+          <input type="number" name="system.cout" value="{{system.cout}}" class="lnl-header-num" {{#unless editable}}disabled{{/unless}} />
+        </label>
+        {{#if editable}}
+        <label class="lnl-header-check" title="Si décoché, ce Trait ne pourra jamais être soigné (ex: Biomécanique, Héliophile, ou bénéfique)">
+          <input type="checkbox" name="system.soignable" {{checked system.soignable}} />
+          <span>Soignable</span>
+        </label>
+        {{/if}}
+      </div>
     </div>
+  </header>
+
+  <div class="lore-editor-fix">
+    <label class="lnl-section-label">Description &amp; Effets</label>
+    <div class="editor-container">
+      {{editor enrichedDescription target="system.description" button=true owner=owner editable=editable engine="prosemirror"}}
+    </div>
+  </div>
 </form>

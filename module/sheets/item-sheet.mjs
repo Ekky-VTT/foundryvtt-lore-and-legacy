@@ -4,12 +4,17 @@ import {
   ENCHANTEMENTS_ARMURES,
   getEnchantementArmure
 } from "../config/enchantements-config.mjs";
+import { normalizeText, TYPE_MAGIE_LABELS, normalizeTraitUuid } from "../helpers/text-utils.mjs";
+import { resolveSystemPack } from "../helpers/packs-utils.mjs";
+
+const BaseItemSheet = foundry.appv1?.sheets?.ItemSheet ?? ItemSheet;
+const TextEditorImpl = foundry.applications?.ux?.TextEditor?.implementation ?? TextEditor;
 
 /**
  * Classe gérant les fiches d'Objets (Items) de Lore & Legacy.
- * @extends {ItemSheet}
+ * @extends {BaseItemSheet}
  */
-export class LoreAndLegacyItemSheet extends ItemSheet {
+export class LoreAndLegacyItemSheet extends BaseItemSheet {
 
   /** @override */
   static get defaultOptions() {
@@ -27,7 +32,13 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
    * @override
    */
   get template() {
-    return `systems/lore-and-legacy/templates/item/item-${this.item.type}-sheet.html`;
+    const knownTypes = new Set([
+      "arcanotech", "arme", "armure", "atout", "capacite", "composant",
+      "consommable", "invocation", "materiel", "peuple", "pouvoir",
+      "sortilege", "trait", "traitSpecial"
+    ]);
+    const type = knownTypes.has(this.item.type) ? this.item.type : "trait";
+    return `systems/lore-and-legacy/templates/item/item-${type}-sheet.html`;
   }
 
  /** @override */
@@ -55,26 +66,18 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
     }
 
     if (item.type === "sortilege") {
-      context.typeMagieLabel = {
-        illusoire: "Magie Illusoire",
-        materielle: "Magie Matérielle",
-        rituelle: "Magie Rituelle",
-        "magie-personnelle": "Magie Personnelle",
-        antimagie: "Antimagie",
-        divinatoire: "Magie Divinatoire"
-      }[item.system.typeMagie] || "Sortilège";
+      context.typeMagieLabel = TYPE_MAGIE_LABELS[item.system.typeMagie] || "Sortilège";
     }
       
     // Si c'est un Peuple, on prépare la liste visuelle des Cultures et de leurs Traits
     if (item.type === "peuple") {
-      const traitsPack = game.packs?.get("lore-and-legacy.traits");
+      const traitsPack = await resolveSystemPack("traits");
       const traitsIndex = traitsPack ? await traitsPack.getIndex() : [];
-      const normName = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'").trim();
 
       const resolveTraitEntry = async (entry) => {
         if (!entry) return null;
         if (entry.startsWith("Compendium.") || entry.startsWith("Item.")) {
-          const uuid = this._normalizeTraitUuid(entry);
+          const uuid = normalizeTraitUuid(entry);
           try {
             const traitItem = uuid ? await fromUuid(uuid) : null;
             if (traitItem) return { uuid: entry, name: traitItem.name, img: traitItem.img };
@@ -82,10 +85,10 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
             // Fallback par nom ci-dessous
           }
         }
-        const target = normName(entry);
-        const idxEntry = traitsIndex.find(e => normName(e.name) === target)
-          || traitsIndex.find(e => normName(e.name) === `${target} (trait linguistique)`)
-          || traitsIndex.find(e => normName(e.name).startsWith(`${target} (`));
+        const target = normalizeText(entry);
+        const idxEntry = traitsIndex.find(e => normalizeText(e.name) === target)
+          || traitsIndex.find(e => normalizeText(e.name) === `${target} (trait linguistique)`)
+          || traitsIndex.find(e => normalizeText(e.name).startsWith(`${target} (`));
         if (idxEntry) {
           return { uuid: entry, name: idxEntry.name, img: idxEntry.img || "icons/svg/aura.svg" };
         }
@@ -120,7 +123,7 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
 
     // Préparation sécurisée de la description
     const descriptionBrute = item.system.description || "";
-    context.enrichedDescription = await TextEditor.enrichHTML(descriptionBrute, { async: true });
+    context.enrichedDescription = await TextEditorImpl.enrichHTML(descriptionBrute);
     
     return context;
   }
@@ -128,21 +131,8 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
   // AJOUTE PAR LE DRAG AND DROP
   activateListeners(html) {
     super.activateListeners(html);
-    if (!this.isEditable) return;
 
-    html.find('select[name="system.typeConsommable"]').change(event => {
-      const isPoison = event.currentTarget.value === "poison";
-      html.find(".nocivite-field").toggleClass("is-visible", isPoison);
-    });
-
-    if (this.item.type === "armure") {
-      html.find('select[name="system.type"]').change(async event => {
-        if (event.currentTarget.value === "accessoire" && this.item.system.enchantement) {
-          await this.item.update({ "system.type": "accessoire", "system.enchantement": "" });
-        }
-      });
-    }
-
+    // Visibilité conditionnelle des champs de Sortilège (doit s'exécuter même en lecture seule / compendium)
     if (this.item.type === "sortilege") {
       const updateSortilegeFields = typeMagie => {
         html.find(".sortilege-cout-pm").toggle(typeMagie !== "rituelle");
@@ -162,37 +152,33 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
       };
 
       const typeSelect = html.find('select[name="system.typeMagie"]');
-      updateSortilegeFields(typeSelect.val());
-      
-      typeSelect.change(event => {
-        const newType = event.currentTarget.value;
-        if (newType === "magie-personnelle") {
+      updateSortilegeFields(typeSelect.val() || this.item.system?.typeMagie);
+
+      if (this.isEditable) {
+        typeSelect.change(event => {
+          const newType = event.currentTarget.value;
+          if (newType === "magie-personnelle") {
             this.item.update({
-                "system.typeMagie": "magie-personnelle",
-                "system.cible": "personnelle",
-                "system.difficulte": "8"
+              "system.typeMagie": "magie-personnelle",
+              "system.cible": "personnelle",
+              "system.difficulte": "8"
             });
-        } else {
+          } else {
             updateSortilegeFields(newType);
+          }
+        });
+      }
+    }
+
+    if (!this.isEditable) return;
+
+    if (this.item.type === "armure") {
+      html.find('select[name="system.type"]').change(async event => {
+        if (event.currentTarget.value === "accessoire" && this.item.system.enchantement) {
+          await this.item.update({ "system.type": "accessoire", "system.enchantement": "" });
         }
       });
     }
-
-    // NOUVEAU : Supprimer un Trait du Peuple
-    html.find('.trait-delete').click(async ev => {
-      const uuidToRemove = ev.currentTarget.dataset.uuid;
-      Dialog.confirm({
-        title: "Confirmation de suppression",
-        content: `<p>Êtes-vous sûr de vouloir supprimer ce trait ?</p>`,
-        yes: async () => {
-          const currentTraits = this.item.system.traits || [];
-          const newTraits = currentTraits.filter(uuid => uuid !== uuidToRemove);
-          await this.item.update({ "system.traits": newTraits });
-        },
-        no: () => {},
-        defaultYes: false
-      });
-    });
 
     // GESTION DES CULTURES SUR UNE FICHE PEUPLE
     if (this.item.type === "peuple") {
@@ -284,13 +270,6 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
     }
   }
 
-  _normalizeTraitUuid(uuid) {
-    if (typeof uuid !== "string" || !uuid) return null;
-    if (uuid.startsWith("Compendium.")) return uuid;
-    if (uuid.startsWith("Item.")) return `Compendium.lore-and-legacy.traits.${uuid}`;
-    return uuid;
-  }
-
   /**
    * Intercepte le glisser-déposer d'un Item sur la fiche
    * @override
@@ -300,7 +279,7 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
     if (!this.isEditable) return;
 
     // On récupère les données lâchées par la souris
-    const data = TextEditor.getDragEventData(event);
+    const data = TextEditorImpl.getDragEventData(event);
     if (data.type !== "Item") return;
 
     // On retrouve l'objet complet
@@ -323,8 +302,8 @@ export class LoreAndLegacyItemSheet extends ItemSheet {
           traitsLinguistiques: [...(c.traitsLinguistiques || [])]
         }));
         if (cultures[cIdx] && Array.isArray(cultures[cIdx][bucket])) {
-          const normDropped = this._normalizeTraitUuid(droppedItem.uuid);
-          const alreadyHas = cultures[cIdx][bucket].some(e => this._normalizeTraitUuid(e) === normDropped || e === droppedItem.name);
+          const normDropped = normalizeTraitUuid(droppedItem.uuid) || droppedItem.uuid;
+          const alreadyHas = cultures[cIdx][bucket].some(e => (normalizeTraitUuid(e) || e) === normDropped || e === droppedItem.name);
           if (!alreadyHas) {
             cultures[cIdx][bucket].push(droppedItem.uuid);
             const defCult = cultures.find(c => c.parDefaut) || cultures[0];

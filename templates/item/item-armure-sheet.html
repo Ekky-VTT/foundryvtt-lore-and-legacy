@@ -1,97 +1,90 @@
-<form class="{{cssClass}} flexcol" autocomplete="off" style="height: 100%; display: flex; flex-direction: column; overflow: hidden;">
-
-    <!-- LE HACK CSS BLINDÉ : Gère la hauteur ET la largeur -->
-    <style>
-        .lore-editor-fix { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; width: 100%; overflow: hidden; }
-        .lore-editor-fix .editor-container { flex: 1 1 auto; position: relative; min-height: 0; height: auto; width: 100%; display: flex; flex-direction: column; overflow: hidden; }
-        
-        .lore-editor-fix .editor { flex: 1; display: flex; flex-direction: column; min-height: 0; height: auto !important; width: 100%; }
-        .lore-editor-fix .editor-content { flex: 1; overflow-y: auto; padding: 5px; border: 1px solid #c19a5b; border-radius: 3px; background: rgba(0,0,0,0.1); min-height: 0; height: auto !important; width: 100%; }
-        
-        .lore-editor-fix .tox-tinymce { height: 100% !important; width: 100% !important; }
-        .lore-editor-fix .proseMirror { height: auto !important; min-height: 0; width: 100% !important; overflow-y: auto; }
-    </style>
-
-    <header class="sheet-header" style="flex: 0 0 auto; display: flex; gap: 10px; margin-bottom: 10px; border-bottom: 2px solid #c19a5b; padding-bottom: 10px;">
-        <img src="{{item.img}}" data-edit="img" title="{{item.name}}" style="width: 64px; height: 64px; object-fit: cover; border-radius: 5px; background: rgba(0,0,0,0.3);"/>
-        <div style="flex: 1; display: flex; flex-direction: column; justify-content: space-between;">
-            <h1 style="margin: 0; border: none;">
-                <input name="name" type="text" value="{{item.name}}" placeholder="Nom de l'armure" style="font-weight: bold; color:white;background: rgba(0, 0, 0, 0.05); border: 1px solid transparent; width: 100%; padding-left: 5px; border-radius: 3px;"/>
-            </h1>
-            <div style="display: flex; gap: 15px; align-items: center; margin-top: 5px; font-size: 12px; font-weight: bold;">
-                <label style="display: flex; align-items: center; gap: 5px;" title="Durabilité">Durabilité: <input type="number" name="system.durabilite" value="{{system.durabilite}}" min="0" style="width: 40px; color:white; text-align: center; background: rgba(0, 0, 0, 0.2); border: 1px;"/></label>
-                <label style="display: flex; align-items: center; gap: 5px;">Enc.: <input type="number" name="system.encombrement" value="{{system.encombrement}}" min="0" style="width: 40px; text-align: center; color:white; background: rgba(0, 0, 0, 0.05); border: 1px solid transparent;"/></label>
-                <label style="display: flex; align-items: center; gap: 5px;">Prix (Taels): <input type="number" name="system.prix" value="{{system.prix}}" min="0" style="width: 50px; text-align: center; color:white; background: rgba(0, 0, 0, 0.05); border: 1px solid transparent;"/></label>
-                <!-- S'affiche uniquement si l'objet appartient à un personnage -->
-                {{#if item.isOwned}}
-                    <label style="display: flex; align-items: center; gap: 5px; color: #b32424; cursor: pointer;">
-                        <input type="checkbox" name="system.equipe" {{checked system.equipe}}/> ÉQUIPÉ</label>
-                {{/if}}
-            </div>
-        </div>
-    </header>
-
-    <div class="sheet-content" style="flex: 1 1 auto; display: flex; flex-direction: column; gap: 10px; overflow-y: hidden;">
-        <!-- SPÉCIFICITÉS ARMURE -->
-        <div style="flex: 0 0 auto; display: flex; justify-content: space-around; background: rgba(0,0,0,0.05); border: 1px solid #c19a5b; border-radius: 3px; padding: 8px;">
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: bold;">Bonus Rés. Phys :</label>
-                <span style="font-weight: bold;">+</span>
-                <input type="number" name="system.bonusResPhys" value="{{system.bonusResPhys}}" style="width: 50px; text-align: center;"/>
-            </div>
-            <div style="display: flex; align-items: center; gap: 5px;" title="Peut être négatif (malus) ou positif (bonus)">
-                    <label style="font-weight: bold;">Mod. Rap. :</label>
-                    <input type="number" name="system.modRapidite" value="{{system.modRapidite}}" style="width: 40px; text-align: center;"/>
-            </div>
-            <div style="display: flex; align-items: center; gap: 5px;">
-                <label style="font-weight: bold;">Type :</label>
-                <select name="system.type" style="width: 130px;">
-                    <option value="legere" {{#if (eq system.type "legere")}}selected{{/if}}>Armure Légère</option>
-                    <option value="lourde" {{#if (eq system.type "lourde")}}selected{{/if}}>Armure Lourde</option>
-                    <option value="bouclier" {{#if (eq system.type "bouclier")}}selected{{/if}}>Bouclier</option>
-                    <option value="accessoire" {{#if (eq system.type "accessoire")}}selected{{/if}}>Accessoire</option>
-                </select>
-            </div>
-        </div>
-        <!-- LIGNE DES EFFETS MAGIQUES / MENTAUX / ENVIRONNEMENTAUX -->
-        <div style="display: flex; align-items: center; gap: 5px; border-top: 1px dotted #c19a5b; padding-top: 5px;">
-            <label style="font-weight: bold; white-space: nowrap;">Effets & Protections :</label>
-            <input type="text" name="system.effet" value="{{system.effet}}" placeholder="Ex: +2 Magique, Résistance Mentale +1, Froid..." style="flex: 1; border: 1px solid #ccc; padding: 2px 5px;"/>
-        </div>
-
-        <!-- ENCHANTEMENT D'ARMURE (Armures & Boucliers uniquement, hors Accessoires) -->
-        {{#unless (eq system.type "accessoire")}}
-        <div style="flex: 0 0 auto; background: rgba(0,0,0,0.04); border: 1px solid #c19a5b; border-radius: 3px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px;">
-            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <label style="font-weight: bold; color: #4a2c66;"><i class="fas fa-magic"></i> Enchantement :</label>
-                <select name="system.enchantement" style="min-width: 220px; border: 1px solid #4a2c66; border-radius: 3px;" {{#unless editable}}disabled{{/unless}}>
-                    <option value="" {{#if (eq system.enchantement "")}}selected{{/if}}>Aucun (Armure standard)</option>
-                    {{#each enchantementsArmures as |ench|}}
-                    <option value="{{ench.key}}" {{#if (eq ../system.enchantement ench.key)}}selected{{/if}}>
-                        {{ench.icon}} {{ench.label}} (Rareté {{ench.rarete}})
-                    </option>
-                    {{/each}}
-                </select>
-                {{#if selectedEnchantementArmure}}
-                <span style="font-size: 11px; font-weight: bold; color: #4a2c66; background: #dfd3eb; border: 1px solid #4a2c66; border-radius: 3px; padding: 1px 6px;">
-                    Coût ×{{selectedEnchantementArmure.rarete}}
-                </span>
-                {{/if}}
-            </div>
-            {{#if selectedEnchantementArmure}}
-            <div style="font-size: 11.5px; color: #2b1840; background: rgba(74, 44, 102, 0.08); border-left: 3px solid #4a2c66; padding: 4px 8px; border-radius: 2px; line-height: 1.35;">
-                <b>{{selectedEnchantementArmure.icon}} {{selectedEnchantementArmure.label}}</b> <em>({{selectedEnchantementArmure.source}})</em> : {{selectedEnchantementArmure.description}}
-            </div>
-            {{/if}}
-        </div>
-        {{/unless}}
-        <!-- ZONE DE DESCRIPTION ÉTIRABLE -->
-        <div class="form-group lore-editor-fix">
-            <label style="font-weight: bold; margin-bottom: 5px; flex: 0 0 auto; color: #0e3a47; border-bottom: 1px solid #c19a5b;">Description & Effets :</label>
-            
-            <div class="editor-container">
-                {{editor enrichedDescription target="system.description" button=true owner=owner editable=editable engine="prosemirror"}}
-            </div>
-        </div>
+<form class="{{cssClass}} lnl-item-form" autocomplete="off">
+  <header class="sheet-header">
+    <img src="{{item.img}}" data-edit="img" title="{{item.name}}" class="lnl-header-avatar" />
+    <div style="flex: 1; min-width: 0;">
+      <h1>
+        <input name="name" type="text" value="{{item.name}}" placeholder="Nom de l'armure" class="lnl-header-title" {{#unless editable}}disabled{{/unless}} />
+      </h1>
+      <div class="lnl-header-meta">
+        <label title="Durabilité">Durabilité :
+          <input type="number" name="system.durabilite" value="{{system.durabilite}}" min="0" class="lnl-header-num" {{#unless editable}}disabled{{/unless}} />
+        </label>
+        <label title="Encombrement">Enc. :
+          <input type="number" name="system.encombrement" value="{{system.encombrement}}" min="0" class="lnl-header-num" {{#unless editable}}disabled{{/unless}} />
+        </label>
+        <label title="Prix en Taels">Prix :
+          <input type="number" name="system.prix" value="{{system.prix}}" min="0" class="lnl-header-num is-wide" {{#unless editable}}disabled{{/unless}} />
+        </label>
+        {{#if item.isOwned}}
+        <label class="lnl-header-check" style="margin-left: auto;">
+          <input type="checkbox" name="system.equipe" {{checked system.equipe}} {{#unless editable}}disabled{{/unless}} />
+          <span>ÉQUIPÉ</span>
+        </label>
+        {{/if}}
+      </div>
     </div>
+  </header>
+
+  <div class="lnl-item-card">
+    <div class="lnl-item-row" style="justify-content: space-between;">
+      <div class="lnl-field">
+        <label>Bonus Rés. Phys. :</label>
+        <b>+</b>
+        <input type="number" name="system.bonusResPhys" value="{{system.bonusResPhys}}" style="width: 52px; text-align: center;" {{#unless editable}}disabled{{/unless}} />
+      </div>
+      <div class="lnl-field" title="Peut être négatif (malus) ou positif (bonus)">
+        <label>Mod. Rap. :</label>
+        <input type="number" name="system.modRapidite" value="{{system.modRapidite}}" style="width: 52px; text-align: center;" {{#unless editable}}disabled{{/unless}} />
+      </div>
+      <div class="lnl-field">
+        <label>Type :</label>
+        <select name="system.type" {{#unless editable}}disabled{{/unless}}>
+          <option value="legere" {{#if (eq system.type "legere")}}selected{{/if}}>Armure Légère</option>
+          <option value="lourde" {{#if (eq system.type "lourde")}}selected{{/if}}>Armure Lourde</option>
+          <option value="bouclier" {{#if (eq system.type "bouclier")}}selected{{/if}}>Bouclier</option>
+          <option value="accessoire" {{#if (eq system.type "accessoire")}}selected{{/if}}>Accessoire</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="lnl-item-row" style="border-top: 1px dotted var(--lnl-gold); padding-top: 6px;">
+      <div class="lnl-field is-grow">
+        <label>Effets &amp; Protections :</label>
+        <input type="text" name="system.effet" value="{{system.effet}}" placeholder="Ex: +2 Magique, Résistance Mentale +1, Froid..." {{#unless editable}}disabled{{/unless}} />
+      </div>
+    </div>
+
+    {{#unless (eq system.type "accessoire")}}
+    <div class="lnl-enchant-box">
+      <div class="lnl-item-row">
+        <div class="lnl-field is-grow">
+          <label><i class="fas fa-magic"></i> Enchantement :</label>
+          <select name="system.enchantement" {{#unless editable}}disabled{{/unless}}>
+            <option value="" {{#if (eq system.enchantement "")}}selected{{/if}}>Aucun (Armure standard)</option>
+            {{#each enchantementsArmures as |ench|}}
+            <option value="{{ench.key}}" {{#if (eq ../system.enchantement ench.key)}}selected{{/if}}>
+              {{ench.icon}} {{ench.label}} (Rareté {{ench.rarete}})
+            </option>
+            {{/each}}
+          </select>
+        </div>
+        {{#if selectedEnchantementArmure}}
+        <span class="lnl-pill-arcane">Coût ×{{selectedEnchantementArmure.rarete}}</span>
+        {{/if}}
+      </div>
+      {{#if selectedEnchantementArmure}}
+      <div class="lnl-enchant-summary">
+        <b>{{selectedEnchantementArmure.icon}} {{selectedEnchantementArmure.label}}</b> <em>({{selectedEnchantementArmure.source}})</em> : {{selectedEnchantementArmure.description}}
+      </div>
+      {{/if}}
+    </div>
+    {{/unless}}
+  </div>
+
+  <div class="lore-editor-fix">
+    <label class="lnl-section-label">Description &amp; Effets</label>
+    <div class="editor-container">
+      {{editor enrichedDescription target="system.description" button=true owner=owner editable=editable engine="prosemirror"}}
+    </div>
+  </div>
 </form>

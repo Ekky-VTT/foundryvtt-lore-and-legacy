@@ -69,12 +69,6 @@ attributs: new SchemaField({
         concept: new StringField({ initial: "" }),
         notes: new HTMLField({ initial: "" })
       }),
-      // Pour gérer les conditions des capacités passives d'armure
-      equipementActif: new SchemaField({
-        armureLegere: new BooleanField({ initial: false }),
-        armureLourde: new BooleanField({ initial: false }),
-        bouclier: new BooleanField({ initial: false })
-      }),
       // Gestion des États, Poisons, Maladies et Altérations
       status: new SchemaField({
         etats: new SchemaField({

@@ -1,3 +1,5 @@
+import { normalizeText } from "../helpers/text-utils.mjs";
+
 /**
  * Configuration centralisée des 12 Enchantements d'Armes non-arcanotech
  * (Règles & Univers p. 142 + Compagnon du Franc-Lancier p. 120).
@@ -259,15 +261,14 @@ export function hasEquippedArmorEnchantment(actor, enchantKey) {
  */
 export function isTargetElectronic(actor) {
   if (!actor) return false;
-  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
   if (actor.isLogidroide) return true;
-  if (norm(actor.peupleNom).includes("logidroide")) return true;
-  if (norm(actor.name).includes("logidroide") || norm(actor.name).includes("necrodroide") || norm(actor.name).includes("automate")) {
+  if (normalizeText(actor.peupleNom).includes("logidroide")) return true;
+  if (normalizeText(actor.name).includes("logidroide") || normalizeText(actor.name).includes("necrodroide") || normalizeText(actor.name).includes("automate")) {
     return true;
   }
   return actor.items?.some(i =>
     ["trait", "traitSpecial", "peuple"].includes(i.type) &&
-    (norm(i.name).includes("electronique") || norm(i.name).includes("logidroide"))
+    (normalizeText(i.name).includes("electronique") || normalizeText(i.name).includes("logidroide"))
   ) || false;
 }
 
@@ -309,7 +310,6 @@ export async function applyWeaponEnchantmentOnTarget(targetActor, enchantKey) {
     } else {
       await targetActor.createEmbeddedDocuments("ActiveEffect", [{
         name: `${cfg.label} (${eff.label})`,
-        icon: eff.icon || "icons/svg/downgrade.svg",
         img: eff.icon || "icons/svg/downgrade.svg",
         duration,
         flags: {

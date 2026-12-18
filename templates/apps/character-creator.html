@@ -223,8 +223,11 @@
               <div class="cc-row-title">
                 <strong>{{t.name}}</strong>
                 <span class="cc-cost-tag">{{t.cout}} pt</span>
-                {{#if t.bonusCapaPoints}}
+                {{#if (gt t.bonusCapaPoints 0)}}
                 <span class="cc-badge-green">+{{t.bonusCapaPoints}} pt Cap.</span>
+                {{/if}}
+                {{#if (lt t.bonusCapaPoints 0)}}
+                <span class="cc-badge-warn">{{t.bonusCapaPoints}} pt Cap.</span>
                 {{/if}}
                 {{#if t.reason}}
                 <span class="cc-reason-tag">{{t.reason}}</span>
@@ -282,7 +285,7 @@
                 <strong>{{c.name}}</strong>
                 <span class="cc-attr-tag">{{c.attrShort}}</span>
                 {{#if c.passif}}<span class="cc-muted">(P)</span>{{/if}}
-                {{#if c.isPassion}}<span class="cc-badge-gold">Obligatoire ≥ 1</span>{{/if}}
+                {{#if c.isPassion}}<span class="cc-badge-gold">Pré-attribué (≥ 1)</span>{{/if}}
                 {{#if c.isLockedFn}}<span class="cc-badge-teal">Fonction</span>{{/if}}
                 {{#if c.reason}}{{#unless c.isLockedFn}}<span class="cc-reason-tag">{{c.reason}}</span>{{/unless}}{{/if}}
               </div>
@@ -460,10 +463,10 @@
       <!-- ÉTAPE 6 : MAGIE & ESPRITS                                 -->
       <!-- ========================================================= -->
       {{#if stepIs6}}
-      {{#if (gt summary.sorcellerieScore 0)}}
+      {{#if (gt summary.spellMaxCount 0)}}
       <section class="cc-section">
         <div class="cc-section-header">
-          <h2 class="cc-title">Sortilèges de départ <span>(Coût max / sort : {{summary.spellMaxSinglePM}} PM)</span></h2>
+          <h2 class="cc-title">Sortilèges de départ <span>(Coût max / sort : {{summary.spellMaxSinglePM}} PM{{#if summary.hasParchemin}} — inclut Parchemin Empoché{{/if}})</span></h2>
           <div style="display: flex; gap: 8px;">
             <span class="cc-counter">Sorts : <b>{{summary.spellSelectedCount}} / {{summary.spellMaxCount}}</b></span>
             <span class="cc-counter">PM cumulés : <b>{{summary.spellSelectedPM}} / {{summary.spellMaxTotalPM}}</b></span>
@@ -558,6 +561,9 @@
             <p><b>Fonction :</b> {{#if summary.fnCfg}}{{summary.fnCfg.label}}{{else}}—{{/if}}</p>
             {{/if}}
             <p><b>Taels restants :</b> {{summary.taelsRemaining}} taels</p>
+            {{#if summary.startingAstres}}
+            <p><b>Astres de départ :</b> {{summary.startingAstres}} <i>(Pupille de la Guilde)</i></p>
+            {{/if}}
           </div>
 
           <div class="cc-recap-card">

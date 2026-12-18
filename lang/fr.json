@@ -1,12 +1,25 @@
 {
-  "TYPES.Item.atout": "Atout",
-  "TYPES.Item.trait": "Trait",
-  "TYPES.Item.traitSpecial": "Trait Spécial",
-  "LOREANDLEGACY": {
-    "Nom": "Nom du Personnage",
-    "Attributs": "Attributs",
-    "CaracteristiquesSecondaires": "Caractéristiques Secondaires",
-    "PV": "Points de Vie",
-    "PM": "Points de Magie"
+  "TYPES": {
+    "Actor": {
+      "personnage": "Personnage (Franc-Lancier)",
+      "pnj": "PNJ / Monstre",
+      "vehicule": "Véhicule / Karkan"
+    },
+    "Item": {
+      "arcanotech": "Arcanotech",
+      "arme": "Arme",
+      "armure": "Armure / Protection",
+      "atout": "Atout",
+      "capacite": "Capacité",
+      "composant": "Composant",
+      "consommable": "Consommable",
+      "invocation": "Invocation",
+      "materiel": "Matériel",
+      "peuple": "Peuple",
+      "pouvoir": "Pouvoir (PNJ)",
+      "sortilege": "Sortilège",
+      "trait": "Trait",
+      "traitSpecial": "Trait Spécial (PNJ)"
+    }
   }
 }

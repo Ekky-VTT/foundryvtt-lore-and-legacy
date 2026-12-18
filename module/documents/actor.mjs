@@ -8,6 +8,20 @@ import {
   applyWeaponEnchantmentOnTarget,
   hasEquippedArmorEnchantment
 } from "../config/enchantements-config.mjs";
+import {
+  normalizeText,
+  ATTRIBUT_LABELS,
+  TYPE_MAGIE_LABELS,
+  isWeaponItem,
+  sortEquippedWeapons,
+  isNaturalWeaponName
+} from "../helpers/text-utils.mjs";
+import {
+  buildLoreRollFormula,
+  tagRollColorsets,
+  deductPMWithHealthFallback
+} from "../helpers/dice-utils.mjs";
+import { getDialogRoot } from "../helpers/prompts.mjs";
 
 /**
  * Classe personnalisée pour les Acteurs de Lore & Legacy
@@ -21,12 +35,7 @@ export class LoreAndLegacyActor extends Actor {
    * @returns {string}
    */
   static normalizeText(str) {
-    return String(str || "")
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/[’']/g, "'")
-      .trim();
+    return normalizeText(str);
   }
 
   /**
@@ -52,36 +61,36 @@ export class LoreAndLegacyActor extends Actor {
     const pushUnique = (arr, val) => { if (val && !arr.includes(val)) arr.push(val); };
 
     // 1. Effets d'équipement
-    for (const [k, sources] of Object.entries(this.flags?.equipFortuneCapacites || {})) {
+    for (const [k, sources] of Object.entries(this._derived?.equipFortuneCapacites || {})) {
       if (matchKey(k)) sources.forEach(s => pushUnique(equipFortuneSources, s));
     }
-    for (const [k, sources] of Object.entries(this.flags?.equipAdversiteCapacites || {})) {
+    for (const [k, sources] of Object.entries(this._derived?.equipAdversiteCapacites || {})) {
       if (matchKey(k)) sources.forEach(s => pushUnique(equipAdversiteSources, s));
     }
-    for (const [k, data] of Object.entries(this.flags?.equipBonusCapacites || {})) {
+    for (const [k, data] of Object.entries(this._derived?.equipBonusCapacites || {})) {
       if (matchKey(k)) {
         bonusTotal += Number(data.total || 0);
         (data.sources || []).forEach(s => pushUnique(equipBonusSources, s));
       }
     }
 
-    if (this.flags?.equipBerserker && !isPassive) {
+    if (this._derived?.equipBerserker && !isPassive) {
       const isCombat = forceCombat !== null
         ? forceCombat
         : (norm.includes("combat") || norm.includes("charge"));
-      const src = this.flags.equipBerserkerSource || "Implant berserker";
+      const src = this._derived.equipBerserkerSource || "Implant berserker";
       if (isCombat) pushUnique(equipFortuneSources, src);
       else pushUnique(equipAdversiteSources, src);
     }
 
     // 2. Effets de Traits
-    for (const [k, sources] of Object.entries(this.flags?.traitFortuneCapacites || {})) {
+    for (const [k, sources] of Object.entries(this._derived?.traitFortuneCapacites || {})) {
       if (matchKey(k)) sources.forEach(s => pushUnique(traitFortuneSources, s));
     }
-    for (const [k, sources] of Object.entries(this.flags?.traitAdversiteCapacites || {})) {
+    for (const [k, sources] of Object.entries(this._derived?.traitAdversiteCapacites || {})) {
       if (matchKey(k)) sources.forEach(s => pushUnique(traitAdversiteSources, s));
     }
-    for (const [k, data] of Object.entries(this.flags?.traitBonusCapacites || {})) {
+    for (const [k, data] of Object.entries(this._derived?.traitBonusCapacites || {})) {
       if (matchKey(k)) {
         bonusTotal += Number(data.total || 0);
         (data.sources || []).forEach(s => pushUnique(traitBonusSources, s));
@@ -89,18 +98,25 @@ export class LoreAndLegacyActor extends Actor {
     }
 
     const isAttackSkill = isAttackRoll || norm.includes("combat rapproche") || norm.includes("combat a distance");
-    if (isAttackSkill && this.flags?.traitBrutal) {
+    if (isAttackSkill && this._derived?.traitBrutal) {
       pushUnique(traitFortuneSources, "Brutal");
     }
-    if (isAttackSkill && this.flags?.traitFinesseMalus) {
+    if (isAttackSkill && this._derived?.traitFinesseMalus) {
       pushUnique(traitAdversiteSources, "Finesse");
     }
-    if (!isPassive && this.flags?.energieDesespoirActive) {
+    if (this._derived?.traitBourrin && !isPassive) {
+      const isCombat = forceCombat !== null
+        ? forceCombat
+        : (norm.includes("combat") || norm.includes("charge"));
+      if (isCombat) pushUnique(traitFortuneSources, "Bourrin");
+      else if (this._derived.traitBourrinMalus) pushUnique(traitAdversiteSources, "Bourrin");
+    }
+    if (!isPassive && this._derived?.energieDesespoirActive) {
       pushUnique(traitFortuneSources, "Énergie du Désespoir");
     }
 
     // 3. Effets d'Atouts
-    for (const [k, sources] of Object.entries(this.flags?.atoutFortuneCapacites || {})) {
+    for (const [k, sources] of Object.entries(this._derived?.atoutFortuneCapacites || {})) {
       if (matchKey(k)) sources.forEach(s => pushUnique(atoutFortuneSources, s));
     }
 
@@ -125,16 +141,6 @@ export class LoreAndLegacyActor extends Actor {
     };
   }
 
-  /** Alias rétrocompatible */
-  getEquipCapaciteEffects(nomCapa, options = {}) {
-    return this.getCapaciteEffects(nomCapa, options);
-  }
-
-  /** @override */
-  prepareData() {
-    super.prepareData();
-  }
-
   /** @override */
   prepareDerivedData() {
     super.prepareDerivedData();
@@ -142,12 +148,6 @@ export class LoreAndLegacyActor extends Actor {
     if (this.type === "personnage" || this.type === "pnj") {
       this._preparePersonnageData(systemData);
     }
-  }
-
-  /** @override */
-  async _preUpdate(changed, options, user) {
-    await super._preUpdate(changed, options, user);
-    if (this.type !== "personnage" && this.type !== "pnj") return;
   }
 
   /** @override */
@@ -196,7 +196,6 @@ export class LoreAndLegacyActor extends Actor {
   _preparePersonnageData(systemData) {
     const attr = systemData.attributs;
     const sec = systemData.secondaires;
-    const eq = systemData.equipementActif;
 
     // --- 0.5. GESTION DU PEUPLE, DES COMPOSANTS, DES TRAITS D'ATTRIBUT ET DES ATTRIBUTS ---
     const normalizeText = LoreAndLegacyActor.normalizeText;
@@ -294,7 +293,10 @@ export class LoreAndLegacyActor extends Actor {
     attr.prestance.total = Math.max(0, Number(attr.prestance.value || 0) + Number(bonusPeuple.prestance) + Number(bonusEquipAttr.prestance) + Number(bonusTraitAttr.prestance));
     attr.robustesse.total = Math.max(0, Number(attr.robustesse.value || 0) + Number(bonusPeuple.robustesse) + Number(bonusEquipAttr.robustesse) + Number(bonusTraitAttr.robustesse));
     attr.vigueur.total = Math.max(0, Number(attr.vigueur.value || 0) + Number(bonusPeuple.vigueur) + Number(bonusEquipAttr.vigueur) + Number(bonusTraitAttr.vigueur));
-    attr.fortune.total = Math.max(0, Number(attr.fortune.max || 0) + Number(bonusPeuple.fortune) + Number(bonusEquipAttr.fortune) + Number(bonusTraitAttr.fortune));
+    const baseFortune = this.type === "pnj"
+      ? Number(attr.fortune.value || attr.fortune.max || 0)
+      : Number(attr.fortune.max || 0);
+    attr.fortune.total = Math.max(0, baseFortune + Number(bonusPeuple.fortune) + Number(bonusEquipAttr.fortune) + Number(bonusTraitAttr.fortune));
 
     const caractere = attr.caractere.total || 0;
     const discernement = attr.discernement.total || 0;
@@ -334,88 +336,85 @@ export class LoreAndLegacyActor extends Actor {
       }
     }
 
-    // --- 1.5 SCAN DES TRAITS ---
-    this.flags = { ...(this.flags ?? {}), "lore-and-legacy": { ...(this.flags?.["lore-and-legacy"] ?? {}) } };
-    // Réinitialisation propre des drapeaux dérivés (Traits & Équipements)
-    this.flags.fortuneAcrobatie = false;
-    this.flags.fortuneEscalade = false;
-    this.flags.fortuneSorcellerie = false;
-    this.flags.fortuneSpiritisme = false;
-    this.flags.fortuneMedecine = false;
-    this.flags.fortuneArcanotech = false;
-    this.flags.fortuneMecanique = false;
-    this.flags.adversiteArcanotech = false;
-    this.flags.adversiteMecanique = false;
-    this.flags.adversiteSociale = false;
-    this.flags.mainLourde = false;
-    this.flags.poingsAcier = false;
-    this.flags.tireurElite = false;
-    this.flags.traitFortuneCapacites = {};
-    this.flags.traitAdversiteCapacites = {};
-    this.flags.traitBonusCapacites = {};
-    this.flags.traitBrutal = false;
-    this.flags.traitBrutalMalus = false;
-    this.flags.traitFinesse = false;
-    this.flags.traitFinesseMalus = false;
-    this.flags.boucher = false;
-    this.flags.convergenceCosmique = false;
-    this.flags.jouetDuDestin = false;
-    this.flags.inalterable = false;
-    this.flags.mainDominante = false;
-    this.flags.mauvaiseVueActive = false;
-    this.flags.hasEnergieDesespoir = false;
-    this.flags.energieDesespoirActive = false;
-    this.flags.equipFortuneCapacites = {};
-    this.flags.equipAdversiteCapacites = {};
-    this.flags.equipBonusCapacites = {};
-    this.flags.equipCancelLongRange = false;
-    this.flags.equipCancelLongRangeSource = "";
-    this.flags.equipBerserker = false;
-    this.flags.equipBerserkerSource = "";
-    this.flags.atoutFortuneCapacites = {};
-    this.flags.perfectionnements = {};
-    this.flags.atoutArtisteMartial = false;
-    this.flags.atoutDemolisseur = false;
-    this.flags.atoutLutteur = false;
-    this.flags.atoutSouplesse = false;
-    this.flags.atoutChanceux = false;
-    this.flags.atoutOpportuniste = false;
-    this.flags.atoutBarguigneur = false;
-    this.flags.atoutYeuxRevolver = false;
-    this.flags.atoutBaroudeur = false;
-    this.flags.atoutForceColossale = false;
+    // --- 1.5 SCAN DES TRAITS (drapeaux dérivés éphémères, jamais écrits sur this.flags) ---
+    this._derived = {
+      ambidextre: false,
+      mainLourde: false,
+      traitFortuneCapacites: {},
+      traitAdversiteCapacites: {},
+      traitBonusCapacites: {},
+      traitBrutal: false,
+      traitBrutalMalus: false,
+      traitFinesse: false,
+      traitFinesseMalus: false,
+      traitBourrin: false,
+      traitBourrinMalus: false,
+      traitTireurElite: false,
+      traitMetabolisme: false,
+      traitSieste: false,
+      traitGrosDormeur: false,
+      traitPharmacoresistance: false,
+      traitPharmacosensibilite: false,
+      boucher: false,
+      convergenceCosmique: false,
+      jouetDuDestin: false,
+      inalterable: false,
+      mainDominante: false,
+      mauvaiseVueActive: false,
+      hasEnergieDesespoir: false,
+      energieDesespoirActive: false,
+      equipFortuneCapacites: {},
+      equipAdversiteCapacites: {},
+      equipBonusCapacites: {},
+      equipCancelLongRange: false,
+      equipCancelLongRangeSource: "",
+      equipBerserker: false,
+      equipBerserkerSource: "",
+      atoutFortuneCapacites: {},
+      perfectionnements: {},
+      atoutArtisteMartial: false,
+      atoutDemolisseur: false,
+      atoutLutteur: false,
+      atoutSouplesse: false,
+      atoutChanceux: false,
+      atoutOpportuniste: false,
+      atoutBarguigneur: false,
+      atoutYeuxRevolver: false,
+      atoutBaroudeur: false,
+      atoutForceColossale: false
+    };
 
     const addAtoutFortune = (capaKey, atoutName) => {
       const k = normalizeText(capaKey);
-      if (!this.flags.atoutFortuneCapacites[k]) this.flags.atoutFortuneCapacites[k] = [];
-      if (!this.flags.atoutFortuneCapacites[k].includes(atoutName)) {
-        this.flags.atoutFortuneCapacites[k].push(atoutName);
+      if (!this._derived.atoutFortuneCapacites[k]) this._derived.atoutFortuneCapacites[k] = [];
+      if (!this._derived.atoutFortuneCapacites[k].includes(atoutName)) {
+        this._derived.atoutFortuneCapacites[k].push(atoutName);
       }
     };
 
     const addTraitFortune = (capaKey, traitName) => {
       const k = normalizeText(capaKey);
-      if (!this.flags.traitFortuneCapacites[k]) this.flags.traitFortuneCapacites[k] = [];
-      if (!this.flags.traitFortuneCapacites[k].includes(traitName)) {
-        this.flags.traitFortuneCapacites[k].push(traitName);
+      if (!this._derived.traitFortuneCapacites[k]) this._derived.traitFortuneCapacites[k] = [];
+      if (!this._derived.traitFortuneCapacites[k].includes(traitName)) {
+        this._derived.traitFortuneCapacites[k].push(traitName);
       }
     };
     const addTraitAdversite = (capaKey, traitName) => {
       const k = normalizeText(capaKey);
-      if (!this.flags.traitAdversiteCapacites[k]) this.flags.traitAdversiteCapacites[k] = [];
-      if (!this.flags.traitAdversiteCapacites[k].includes(traitName)) {
-        this.flags.traitAdversiteCapacites[k].push(traitName);
+      if (!this._derived.traitAdversiteCapacites[k]) this._derived.traitAdversiteCapacites[k] = [];
+      if (!this._derived.traitAdversiteCapacites[k].includes(traitName)) {
+        this._derived.traitAdversiteCapacites[k].push(traitName);
       }
     };
     const addTraitBonus = (capaKey, amount, traitName) => {
       const k = normalizeText(capaKey);
       const val = Number(amount || 0);
       if (!val) return;
-      if (!this.flags.traitBonusCapacites[k]) {
-        this.flags.traitBonusCapacites[k] = { total: 0, sources: [] };
+      if (!this._derived.traitBonusCapacites[k]) {
+        this._derived.traitBonusCapacites[k] = { total: 0, sources: [] };
       }
-      this.flags.traitBonusCapacites[k].total += val;
-      this.flags.traitBonusCapacites[k].sources.push(`${traitName} (${val > 0 ? "+" : ""}${val})`);
+      this._derived.traitBonusCapacites[k].total += val;
+      this._derived.traitBonusCapacites[k].sources.push(`${traitName} (${val > 0 ? "+" : ""}${val})`);
     };
 
     const SOCIAL_CAPACITE_KEYS = [
@@ -469,80 +468,83 @@ export class LoreAndLegacyActor extends Actor {
         const norm = normalizeText(item.name);
         const estSoigne = Boolean(item.system.soigne);
 
-        // --- TRAITS LIVRE DE BASE ---
-        if (nom.includes("baraqué")) attr.vigueur.traitFortune = true;
-        if (nom.includes("irréductible")) attr.caractere.traitFortune = true;
-        if (nom.includes("petit génie")) attr.discernement.traitFortune = true;
-        if (nom.includes("solide comme un roc")) attr.robustesse.traitFortune = true;
-        if (nom.includes("vif comme l'éclair")) attr.maitrise.traitFortune = true;
-        if (nom.includes("lunaire") && !norm.includes("mage lunaire") && !estSoigne) attr.discernement.traitFortune = true;
+        // --- TRAITS LIVRE DE BASE (normalisés sans accents / apostrophes typographiques) ---
+        if (norm.includes("baraque")) attr.vigueur.traitFortune = true;
+        if (norm.includes("bonne tete")) attr.prestance.traitFortune = true;
+        if (norm.includes("irreductible")) attr.caractere.traitFortune = true;
+        if (norm.includes("petit genie")) attr.discernement.traitFortune = true;
+        if (norm.includes("solide comme un roc")) attr.robustesse.traitFortune = true;
+        if (norm.includes("vif comme l'eclair")) attr.maitrise.traitFortune = true;
+        if (norm.includes("lunaire") && !norm.includes("mage lunaire")) {
+          attr.discernement.traitFortune = true;
+          if (!estSoigne) attr.prestance.traitAdversite = true;
+        }
 
-        if (nom.includes("candide") && !estSoigne && !hasIncarne) attr.caractere.traitAdversite = true;
-        if (nom.includes("frêle") && !estSoigne) attr.robustesse.traitAdversite = true;
-        if (nom.includes("ingénu") && !estSoigne) attr.discernement.traitAdversite = true;
-        if (nom.includes("maladroit") && !estSoigne) attr.maitrise.traitAdversite = true;
-        if (nom.includes("moche") && !estSoigne) attr.prestance.traitAdversite = true;
-        if (nom.includes("rat de bibliothèque") && !estSoigne) attr.vigueur.traitAdversite = true;
-        if (nom.includes("lunaire") && !norm.includes("mage lunaire") && !estSoigne) attr.prestance.traitAdversite = true;
+        if (norm.includes("candide") && !estSoigne && !hasIncarne) attr.caractere.traitAdversite = true;
+        if (norm.includes("frele") && !estSoigne) attr.robustesse.traitAdversite = true;
+        if (norm.includes("ingenu") && !estSoigne) attr.discernement.traitAdversite = true;
+        if (norm.includes("maladroit") && !estSoigne) attr.maitrise.traitAdversite = true;
+        if (norm.includes("moche") && !estSoigne) attr.prestance.traitAdversite = true;
+        if (norm.includes("rat de bibliotheque") && !estSoigne) attr.vigueur.traitAdversite = true;
 
-        if (nom.includes("athlétique")) {
+        if (norm.includes("bourrin")) {
+          this._derived.traitBourrin = true;
+          if (!estSoigne) this._derived.traitBourrinMalus = true;
+        }
+        if (norm.includes("tireur d'elite")) this._derived.traitTireurElite = true;
+        if (norm.includes("metabolisme")) this._derived.traitMetabolisme = true;
+        if (norm.includes("expert de la sieste")) this._derived.traitSieste = true;
+        if (norm.includes("gros dormeur")) this._derived.traitGrosDormeur = true;
+        if (norm.includes("pharmacoresistance")) this._derived.traitPharmacoresistance = true;
+        if (norm.includes("pharmacosensibilite")) this._derived.traitPharmacosensibilite = true;
+
+        if (norm.includes("athletique")) {
           baseSaut *= 2;
-          this.flags.fortuneAcrobatie = true;
-          this.flags.fortuneEscalade = true;
           addTraitFortune("acrobatie", item.name);
           addTraitFortune("escalade", item.name);
         }
-        if (nom.includes("animiste")) {
-          this.flags.fortuneSorcellerie = true;
-          this.flags.fortuneSpiritisme = true;
+        if (norm.includes("animiste")) {
           addTraitFortune("sorcellerie", item.name);
           addTraitFortune("spiritisme", item.name);
         }
-        if (nom.includes("guérisseur")) {
-          this.flags.fortuneMedecine = true;
+        if (norm.includes("guerisseur")) {
           addTraitFortune("medecine", item.name);
         }
-        if (nom.includes("technophile")) {
-          this.flags.fortuneArcanotech = true;
-          this.flags.fortuneMecanique = true;
+        if (norm.includes("technophile")) {
           addTraitFortune("arcanotech", item.name);
           addTraitFortune("mecanique", item.name);
         }
-        if (nom.includes("techno-sceptique") && !estSoigne) {
-          this.flags.adversiteArcanotech = true;
-          this.flags.adversiteMecanique = true;
+        if (norm.includes("techno-sceptique") && !estSoigne) {
           addTraitAdversite("arcanotech", item.name);
           addTraitAdversite("mecanique", item.name);
         }
-        if (nom.includes("biomécanique")) {
+        if (norm.includes("biomecanique")) {
           bonusResPhysTraits += 2;
           bonusPVTraits += 2;
         }
-        if (nom.includes("bête de somme")) bonusBagageTraits += 3;
-        if (nom.includes("blindé")) bonusResPhysTraits += 3; 
-        if (nom.includes("cuir solide")) bonusResPhysTraits += 2;
-        if (nom.includes("enveloppé")) bonusPoidsTraits += 20;
-        if (nom.includes("hardi")) bonusPVTraits += 2;
-        if (nom.includes("increvable")) multRDC = 2;
-        if (nom.includes("opiniâtre")) bonusResMentTraits += 2;
-        if (nom.includes("source de magie")) bonusPMTraits += 4;
-        if (nom.includes("tatouages protecteurs")) bonusResMagTraits += 2;
-        if (nom.includes("véloce")) bonusRapiditeTraits += 2;
-        if (nom.includes("zazou")) {
+        if (norm.includes("bete de somme")) bonusBagageTraits += 3;
+        if (norm.includes("blinde")) bonusResPhysTraits += 3;
+        if (norm.includes("cuir solide")) bonusResPhysTraits += 2;
+        if (norm.includes("enveloppe")) bonusPoidsTraits += 20;
+        if (norm.includes("famelique")) bonusPoidsTraits -= 20;
+        if (norm.includes("hardi")) bonusPVTraits += 2;
+        if (norm.includes("increvable")) multRDC = 2;
+        if (norm.includes("opiniatre")) bonusResMentTraits += 2;
+        if (norm.includes("source de magie")) bonusPMTraits += 4;
+        if (norm.includes("tatouages protecteurs")) bonusResMagTraits += 2;
+        if (norm.includes("veloce")) bonusRapiditeTraits += 2;
+        if (norm.includes("zazou")) {
           bonusResMentTraits += 4;
           if (!estSoigne) {
-            this.flags.adversiteSociale = true;
             SOCIAL_CAPACITE_KEYS.forEach(k => addTraitAdversite(k, item.name));
           }
         }
 
-        if (nom.includes("main lourde")) this.flags.mainLourde = true;
-        if (nom.includes("poings d'acier")) this.flags.poingsAcier = true;
-        if (nom.includes("tireur d'élite")) this.flags.tireurElite = true;
+        if (norm.includes("main lourde")) this._derived.mainLourde = true;
 
         // --- NOUVEAUX TRAITS DU COMPAGNON DU FRANC-LANCIER ---
         if (norm.includes("ambidextre")) {
-          this.flags.ambidextre = true;
+          this._derived.ambidextre = true;
         }
         if (norm.includes("arcanotechnicien") && !estSoigne) {
           attr.prestance.traitAdversite = true;
@@ -565,22 +567,20 @@ export class LoreAndLegacyActor extends Actor {
           if (bogueAdv && !estSoigne) addTraitAdversite(bogueAdv, item.name);
         }
         if (norm.includes("boucher")) {
-          this.flags.boucher = true;
+          this._derived.boucher = true;
         }
         if (norm.includes("bricoleur")) {
           addTraitFortune("fabrication", item.name);
         }
         if (norm.includes("brutal")) {
-          this.flags.traitBrutal = true;
-          if (!estSoigne) this.flags.traitBrutalMalus = true;
+          this._derived.traitBrutal = true;
+          if (!estSoigne) this._derived.traitBrutalMalus = true;
         }
         if (norm.includes("casse-cou") || norm.includes("casse cou")) {
           attr.vigueur.traitFortune = true;
-          if (!estSoigne) {
-            modResPhysTraits -= 3;
-            bonusResMagTraits -= 3;
-            bonusResMentTraits -= 3;
-          }
+          modResPhysTraits -= 3;
+          bonusResMagTraits -= 3;
+          bonusResMentTraits -= 3;
         }
         if (norm.includes("cerebral")) {
           attr.discernement.traitFortune = true;
@@ -594,18 +594,18 @@ export class LoreAndLegacyActor extends Actor {
           bonusResMentTraits += 2;
         }
         if (norm.includes("convergence cosmique")) {
-          this.flags.convergenceCosmique = true;
+          this._derived.convergenceCosmique = true;
         }
         if (norm.includes("energie du desespoir")) {
-          this.flags.hasEnergieDesespoir = true;
+          this._derived.hasEnergieDesespoir = true;
         }
         if (norm.includes("face de voyou")) {
           addTraitFortune("intimidation", item.name);
           if (!estSoigne) addTraitAdversite("charme", item.name);
         }
         if (norm.includes("finesse")) {
-          this.flags.traitFinesse = true;
-          if (!estSoigne) this.flags.traitFinesseMalus = true;
+          this._derived.traitFinesse = true;
+          if (!estSoigne) this._derived.traitFinesseMalus = true;
         }
         if (norm.includes("frappe rapide") && hasEquippedMelee && !appliedFrappeRapide) {
           bonusRapiditeTraits += 2;
@@ -639,7 +639,7 @@ export class LoreAndLegacyActor extends Actor {
           if (!estSoigne) bonusPVTraits -= 4;
         }
         if (norm.includes("inalterable")) {
-          this.flags.inalterable = true;
+          this._derived.inalterable = true;
         }
         if (/(?:^|\s)incarne(?:\s|$)/.test(norm)) {
           bonusResMentTraits += 5;
@@ -647,12 +647,11 @@ export class LoreAndLegacyActor extends Actor {
         if (norm.includes("insensible")) {
           multResMentTraits *= 2;
           if (!estSoigne) {
-            this.flags.adversiteSociale = true;
             SOCIAL_CAPACITE_KEYS.forEach(k => addTraitAdversite(k, item.name));
           }
         }
         if (norm.includes("jouet du destin")) {
-          this.flags.jouetDuDestin = true;
+          this._derived.jouetDuDestin = true;
         }
         if (norm.includes("litteral")) {
           addTraitBonus("observation", 2, item.name);
@@ -661,10 +660,10 @@ export class LoreAndLegacyActor extends Actor {
           divResMentTraits = true;
         }
         if (norm.includes("main dominante")) {
-          this.flags.mainDominante = true;
+          this._derived.mainDominante = true;
         }
         if (norm.includes("mauvaise vue") && !estSoigne && !hasLunettes) {
-          this.flags.mauvaiseVueActive = true;
+          this._derived.mauvaiseVueActive = true;
           addTraitAdversite("observation", item.name);
         }
         if (norm.includes("narcissique")) {
@@ -767,27 +766,27 @@ export class LoreAndLegacyActor extends Actor {
     // --- 1.8 SCAN DES EFFETS MÉCANIQUES DES ÉQUIPEMENTS ÉQUIPÉS ---
     const addEquipFortune = (capaKey, itemName) => {
       const k = normalizeText(capaKey);
-      if (!this.flags.equipFortuneCapacites[k]) this.flags.equipFortuneCapacites[k] = [];
-      if (!this.flags.equipFortuneCapacites[k].includes(itemName)) {
-        this.flags.equipFortuneCapacites[k].push(itemName);
+      if (!this._derived.equipFortuneCapacites[k]) this._derived.equipFortuneCapacites[k] = [];
+      if (!this._derived.equipFortuneCapacites[k].includes(itemName)) {
+        this._derived.equipFortuneCapacites[k].push(itemName);
       }
     };
     const addEquipAdversite = (capaKey, itemName) => {
       const k = normalizeText(capaKey);
-      if (!this.flags.equipAdversiteCapacites[k]) this.flags.equipAdversiteCapacites[k] = [];
-      if (!this.flags.equipAdversiteCapacites[k].includes(itemName)) {
-        this.flags.equipAdversiteCapacites[k].push(itemName);
+      if (!this._derived.equipAdversiteCapacites[k]) this._derived.equipAdversiteCapacites[k] = [];
+      if (!this._derived.equipAdversiteCapacites[k].includes(itemName)) {
+        this._derived.equipAdversiteCapacites[k].push(itemName);
       }
     };
     const addEquipBonus = (capaKey, amount, itemName) => {
       const k = normalizeText(capaKey);
       const val = Number(amount || 0);
       if (!val) return;
-      if (!this.flags.equipBonusCapacites[k]) {
-        this.flags.equipBonusCapacites[k] = { total: 0, sources: [] };
+      if (!this._derived.equipBonusCapacites[k]) {
+        this._derived.equipBonusCapacites[k] = { total: 0, sources: [] };
       }
-      this.flags.equipBonusCapacites[k].total += val;
-      this.flags.equipBonusCapacites[k].sources.push(`${itemName} (${val > 0 ? "+" : ""}${val})`);
+      this._derived.equipBonusCapacites[k].total += val;
+      this._derived.equipBonusCapacites[k].sources.push(`${itemName} (${val > 0 ? "+" : ""}${val})`);
     };
 
     const KNOWN_CAPACITES = [
@@ -1004,20 +1003,6 @@ export class LoreAndLegacyActor extends Actor {
         } else if (armEnch === "furtif") {
           addEquipFortune("discretion", `${item.name} (Furtif)`);
           skipCapas.add("discretion");
-        } else if (armEnch === "cryonique") {
-          this.flags.armureAntiRenversement = true;
-        } else if (armEnch === "phasique") {
-          this.flags.armureAntiParalysie = true;
-        } else if (armEnch === "energetique") {
-          this.flags.armureAntiImmobilisation = true;
-        } else if (armEnch === "electromagnetique") {
-          this.flags.armureHalfRangedDamage = true;
-        } else if (armEnch === "kinetique") {
-          this.flags.armureHalfMeleeDamage = true;
-        } else if (armEnch === "antirad") {
-          this.flags.armureAntirad = true;
-        } else if (armEnch === "ignifuge") {
-          this.flags.armureIgnifuge = true;
         }
 
         if (nameNorm.includes("manteau de plumes")) {
@@ -1112,8 +1097,8 @@ export class LoreAndLegacyActor extends Actor {
           addEquipFortune("deguisement", item.name);
           handledByName = true;
         } else if (nameNorm.includes("implant berserker")) {
-          this.flags.equipBerserker = true;
-          this.flags.equipBerserkerSource = item.name;
+          this._derived.equipBerserker = true;
+          this._derived.equipBerserkerSource = item.name;
           handledByName = true;
         } else if (nameNorm.includes("lecteur analytique")) {
           addEquipFortune("investigation", item.name);
@@ -1134,8 +1119,8 @@ export class LoreAndLegacyActor extends Actor {
           addEquipFortune("observation", item.name);
           handledByName = true;
         } else if (/(?:^|\s)scope(?:\s|$)/.test(nameNorm)) {
-          this.flags.equipCancelLongRange = true;
-          this.flags.equipCancelLongRangeSource = item.name;
+          this._derived.equipCancelLongRange = true;
+          this._derived.equipCancelLongRangeSource = item.name;
           handledByName = true;
         } else if (nameNorm.includes("tournevis laser")) {
           addEquipFortune("reparation", item.name);
@@ -1220,21 +1205,21 @@ export class LoreAndLegacyActor extends Actor {
         const nonFortuneAttrs = ["caractere", "discernement", "maitrise", "prestance", "robustesse", "vigueur"];
         const matchedAttr = nonFortuneAttrs.find(k => norm.includes(k)) || item.system?.attribut;
         if (matchedAttr && nonFortuneAttrs.includes(matchedAttr)) {
-          this.flags.perfectionnements[matchedAttr] = true;
+          this._derived.perfectionnements[matchedAttr] = true;
         }
       }
 
       // Effets de combat, bagage et jets spéciaux
-      if (norm.includes("artiste martial")) this.flags.atoutArtisteMartial = true;
-      if (norm.includes("demolisseur")) this.flags.atoutDemolisseur = true;
-      if (norm.includes("lutteur")) this.flags.atoutLutteur = true;
-      if (norm.includes("souplesse")) this.flags.atoutSouplesse = true;
-      if (norm.includes("chanceux")) this.flags.atoutChanceux = true;
-      if (norm.includes("opportuniste")) this.flags.atoutOpportuniste = true;
-      if (norm.includes("barguigneur")) this.flags.atoutBarguigneur = true;
-      if (norm.includes("yeux revolver")) this.flags.atoutYeuxRevolver = true;
-      if (norm.includes("baroudeur")) this.flags.atoutBaroudeur = true;
-      if (norm.includes("force colossale")) this.flags.atoutForceColossale = true;
+      if (norm.includes("artiste martial")) this._derived.atoutArtisteMartial = true;
+      if (norm.includes("demolisseur")) this._derived.atoutDemolisseur = true;
+      if (norm.includes("lutteur")) this._derived.atoutLutteur = true;
+      if (norm.includes("souplesse")) this._derived.atoutSouplesse = true;
+      if (norm.includes("chanceux")) this._derived.atoutChanceux = true;
+      if (norm.includes("opportuniste")) this._derived.atoutOpportuniste = true;
+      if (norm.includes("barguigneur")) this._derived.atoutBarguigneur = true;
+      if (norm.includes("yeux revolver")) this._derived.atoutYeuxRevolver = true;
+      if (norm.includes("baroudeur")) this._derived.atoutBaroudeur = true;
+      if (norm.includes("force colossale")) this._derived.atoutForceColossale = true;
     }
 
     sec.distanceSaut = baseSaut + bonusSautEquip;
@@ -1307,7 +1292,7 @@ export class LoreAndLegacyActor extends Actor {
           let encombrement = Number(item.system.encombrement) || 0;
           // Atout Souplesse : toute armure équipée voit son Encombrement réduit de 1
           if (
-            this.flags.atoutSouplesse &&
+            this._derived.atoutSouplesse &&
             item.type === "armure" &&
             item.system.equipe &&
             ["legere", "lourde"].includes(item.system.type)
@@ -1335,8 +1320,8 @@ export class LoreAndLegacyActor extends Actor {
     }
 
     // Énergie du Désespoir : active tant que PV < Seuil de Blessure
-    this.flags.energieDesespoirActive = Boolean(
-      this.flags.hasEnergieDesespoir &&
+    this._derived.energieDesespoirActive = Boolean(
+      this._derived.hasEnergieDesespoir &&
       Number(sec.sb?.value || 0) > 0 &&
       Number(sec.pv?.value ?? 0) < Number(sec.sb.value)
     );
@@ -1462,12 +1447,16 @@ export class LoreAndLegacyActor extends Actor {
       const isDistance = nomCapa.includes("combat à distance");
       const isMelee = nomCapa.includes("combat rapproché");
 
+      const getOrd = (w) => {
+        const ord = w.flags?.["lore-and-legacy"]?.equipOrder;
+        return (typeof ord === "number" && Number.isFinite(ord)) ? ord : 0;
+      };
       const armesEquipees = this.items.filter(i => {
         if (!i.system.equipe) return false;
         if (isDistance && ((i.type === "arme" && (i.system.typeArme === "distance" || i.system.typeArme === "jet")) || (i.type === "arcanotech" && (i.system.sousType === "armeTir" || i.system.sousType === "armeJet")))) return true;
         if (isMelee && ((i.type === "arme" && (i.system.typeArme === "melee" || i.system.typeArme === "jet")) || (i.type === "arcanotech" && (i.system.sousType === "armeMelee" || i.system.sousType === "armeJet")))) return true;
         return false;
-      });
+      }).sort((a, b) => (getOrd(a) - getOrd(b)) || a.name.localeCompare(b.name));
 
       if (armesEquipees.length > 0) {
         return this.rollArme(armesEquipees[0].id, { isDistance: isDistance });
@@ -1490,31 +1479,12 @@ export class LoreAndLegacyActor extends Actor {
     let isFortune = capacite.system.fortune || (attributParent && attributParent.finalFortune) || options.fortune;
     let isAdversite = capacite.system.adversite || (attributParent && attributParent.finalAdversite) || options.adversite;
 
-    // VÉRIFICATION DES BONUS DE TRAITS SUR LES CAPACITÉS
-    if (nomCapa.includes("acrobatie") && this.flags?.fortuneAcrobatie) isFortune = true;
-    if (nomCapa.includes("escalade") && this.flags?.fortuneEscalade) isFortune = true;
-    if (nomCapa.includes("sorcellerie") && this.flags?.fortuneSorcellerie) isFortune = true;
-    if (nomCapa.includes("spiritisme") && this.flags?.fortuneSpiritisme) isFortune = true;
-    if (nomCapa.includes("médecine") && this.flags?.fortuneMedecine) isFortune = true;
-    if (nomCapa.includes("arcanotech") && this.flags?.fortuneArcanotech) isFortune = true;
-    if (nomCapa.includes("mécanique") && this.flags?.fortuneMecanique) isFortune = true;
-    
-    // VÉRIFICATION DES MALUS DE TRAITS SUR LES CAPACITÉS
-    if (nomCapa.includes("arcanotech") && this.flags?.adversiteArcanotech) isAdversite = true;
-    if (nomCapa.includes("mécanique") && this.flags?.adversiteMecanique) isAdversite = true;
-
-    // Cas spécifique du Zazou
-    const socialCapacites = ["charme", "intimidation", "provocation", "marchandage", "présence apaisante", "rhétorique", "représentation"];
-    if (this.flags?.adversiteSociale && socialCapacites.some(c => nomCapa.includes(c))) {
-      isAdversite = true;
-    }
-
     // --- VÉRIFICATION DES EFFETS DE TRAITS & D'ÉQUIPEMENT SUR LA CAPACITÉ ---
     const equipEffects = this.getCapaciteEffects(capacite.name, { isPassive: !!capacite.system.passif });
     if (equipEffects.fortune) isFortune = true;
     if (equipEffects.adversite) isAdversite = true;
 
-    const jouetDuDestinTriggered = Boolean(isFortune && this.flags?.jouetDuDestin);
+    const jouetDuDestinTriggered = Boolean(isFortune && this._derived?.jouetDuDestin);
     if (jouetDuDestinTriggered) isAdversite = true;
     
     // --- LECTURE DE LA CIBLE ---
@@ -1529,7 +1499,7 @@ export class LoreAndLegacyActor extends Actor {
       const displayResMag = isPJ ? targetSec.resMag.value : "???";
       
       if (nomCapa.includes("combat rapproché") || nomCapa.includes("combat à distance") || nomCapa.includes("charge")) {
-        const resDisplay = (nomCapa.includes("charge") && this.flags?.atoutDemolisseur && isPJ)
+        const resDisplay = (nomCapa.includes("charge") && this._derived?.atoutDemolisseur && isPJ)
           ? `${Math.ceil(Number(targetSec.resPhys.value || 0) / 2)} <small>(Démolisseur : ÷2)</small>`
           : displayResPhys;
         cibleHTML = `<div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.05); border: 1px solid #c19a5b; border-radius: 3px; font-size: 12px; color: #0e3a47;">
@@ -1539,7 +1509,7 @@ export class LoreAndLegacyActor extends Actor {
         cibleHTML = `<div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.05); border: 1px solid #c19a5b; border-radius: 3px; font-size: 12px; color: #0e3a47;">
           🎯 <b>${targetActor.name}</b> (RÉS. MAGIQUE : <b>${displayResMag}</b>)
         </div>`;
-      } else if ((nomCapa.includes("charme") || nomCapa.includes("intimidation")) && this.flags?.atoutYeuxRevolver) {
+      } else if ((nomCapa.includes("charme") || nomCapa.includes("intimidation")) && this._derived?.atoutYeuxRevolver) {
         const rawMent = Number(targetSec.resMent?.value || 0);
         const displayResMent = isPJ ? `${Math.ceil(rawMent / 2)} <small>(Yeux Révolver : ÷2)</small>` : "??? (÷2)";
         cibleHTML = `<div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.05); border: 1px solid #c19a5b; border-radius: 3px; font-size: 12px; color: #0e3a47;">
@@ -1548,105 +1518,101 @@ export class LoreAndLegacyActor extends Actor {
       }
     }
 
-    let formula = "";
+    let baseVal = 0;
     let flavorText = "";
     let typeDeDe = "d6";
 
     if (capaciteValue > 0) {
       typeDeDe = "d10";
-      formula = `1d10 + ${capaciteValue}`;
-      flavorText = `Jet de Capacité : <b>${capacite.name}</b>`;
+      baseVal = Number(capaciteValue || 0);
+      flavorText = `Jet de Capacité : <b>${foundry.utils.escapeHTML(capacite.name)}</b>`;
     } else {
-      const hasPerf = Boolean(attributLieKey && this.flags?.perfectionnements?.[attributLieKey]);
+      const hasPerf = Boolean(attributLieKey && this._derived?.perfectionnements?.[attributLieKey]);
       typeDeDe = hasPerf ? "d8" : "d6";
-      formula = `1${typeDeDe} + ${attributValue}`;
-      flavorText = `Jet de repli (sans <b>${capacite.name}</b>) : Attribut <b>${attributNom}</b>${hasPerf ? ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[Perfectionnement : D8]</span>` : ""}`;
+      baseVal = Number(attributValue || 0);
+      flavorText = `Jet de repli (sans <b>${foundry.utils.escapeHTML(capacite.name)}</b>) : Attribut <b>${attributNom}</b>${hasPerf ? ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[Perfectionnement : D8]</span>` : ""}`;
     }
 
     // Rappels d'Atouts contextuels (Baroudeur, Force Colossale, Barguigneur, Yeux Révolver)
-    if (this.flags?.atoutBaroudeur && (nomCapa.includes("survie") || nomCapa.includes("voyage"))) {
+    if (this._derived?.atoutBaroudeur && (nomCapa.includes("survie") || nomCapa.includes("voyage"))) {
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[🧭 Baroudeur : DD -2]</span>`;
     }
-    if (this.flags?.atoutForceColossale && (nomCapa.includes("effort") || nomCapa.includes("escalade"))) {
+    if (this._derived?.atoutForceColossale && (nomCapa.includes("effort") || nomCapa.includes("escalade"))) {
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[💪 Force Colossale : DD -2]</span>`;
     }
-    if (this.flags?.atoutBarguigneur && nomCapa.includes("marchandage")) {
+    if (this._derived?.atoutBarguigneur && nomCapa.includes("marchandage")) {
       flavorText += ` <span style="color:#2a7b36; font-size:11px; font-weight:bold;">[💰 Barguigneur : Degré de Réussite +1 rang]</span>`;
     }
-    if (this.flags?.atoutYeuxRevolver && targets.length === 0 && (nomCapa.includes("charme") || nomCapa.includes("intimidation"))) {
+    if (this._derived?.atoutYeuxRevolver && targets.length === 0 && (nomCapa.includes("charme") || nomCapa.includes("intimidation"))) {
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[👁️ Yeux Révolver : Rés. Mentale cible ÷ 2]</span>`;
     }
+
+    let staticScore = baseVal;
 
     // --- APPLICATION DU BONUS DE MUSCULATION (Charge / Effort) ---
     const bonusChargeEffort = Number(this.system.secondaires?.bonusChargeEffort || 0);
     if ((nomCapa.includes("charge") || nomCapa.includes("effort")) && bonusChargeEffort > 0) {
-      formula += ` + ${bonusChargeEffort}`;
+      staticScore += bonusChargeEffort;
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[+ Musculation (+${bonusChargeEffort})]</span>`;
     }
 
     // --- APPLICATION DES BONUS FIXES D'ÉQUIPEMENT (ex: Bandana, Béret, Chapeau) ---
     if (equipEffects.bonus !== 0) {
-      const sign = equipEffects.bonus > 0 ? "+" : "-";
-      formula += ` ${sign} ${Math.abs(equipEffects.bonus)}`;
+      staticScore += Number(equipEffects.bonus || 0);
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[${equipEffects.bonusSources.join(", ")}]</span>`;
     }
 
+    // --- APPLICATION DU MALUS D'ATTAQUE MULTIPLE ---
+    const malus = Number(options.malus || 0);
+    if (malus > 0) {
+      staticScore = Math.max(0, staticScore - malus);
+      flavorText += ` <span style="color:#b32424; font-weight:bold;">[-${malus} Attaque Multiple]</span>`;
+    }
+
+    const formula = buildLoreRollFormula(typeDeDe, staticScore, { fortune: isFortune, adversite: isAdversite });
     if (isFortune) {
-      formula += ` + 1${typeDeDe}[fortune]`;
       const fortSrc = equipEffects.fortuneSources.length ? ` (${equipEffects.fortuneSources.join(", ")})` : "";
       flavorText += ` <span style="color:#2a7b36; font-weight:bold;">[+ Fort.${fortSrc}]</span>`;
     }
 
     if (isAdversite) {
-      formula += ` - 1${typeDeDe}[adversite]`;
       const allAdvSrc = [...equipEffects.adversiteSources];
       if (jouetDuDestinTriggered && !allAdvSrc.includes("Jouet du Destin")) allAdvSrc.push("Jouet du Destin");
       const advSrc = allAdvSrc.length ? ` (${allAdvSrc.join(", ")})` : "";
       flavorText += ` <span style="color:#b32424; font-weight:bold;">[- Adv.${advSrc}]</span>`;
     }
 
-    // --- APPLICATION DU MALUS D'ATTAQUE MULTIPLE ---
-    const malus = options.malus || 0;
-    if (malus > 0) {
-      formula += ` - ${malus}`;
-      flavorText += ` <span style="color:#b32424; font-weight:bold;">[-${malus} Attaque Multiple]</span>`;
-    }
-
     // Ajout du bloc de cible à la fin du message
     flavorText += cibleHTML;
 
-    let roll = new Roll(formula);
-
-    for (let term of roll.terms) {
-      if (term.flavor === "fortune") {
-        if (!term.options) term.options = {};
-        term.options.colorset = "fortune";
-      } else if (term.flavor === "adversite") {
-        if (!term.options) term.options = {};
-        term.options.colorset = "adversite";
-      }
-    }
-
+    const roll = tagRollColorsets(new Roll(formula));
     await roll.evaluate();
 
     if (nomCapa.includes("charge") && targets.length > 0) {
       const targetToken = targets[0];
       const targetActor = targetToken.actor;
       let resistance = Number(targetActor?.system?.secondaires?.resPhys?.value || 0);
-      if (this.flags?.atoutDemolisseur) {
+      if (targetActor?.type === "pnj") {
+        const hasGrav = targetActor.effects?.some(e => !e.disabled && e.getFlag("lore-and-legacy", "enchantDebuff") === "gravitique");
+        if (hasGrav) resistance = Math.ceil(resistance / 2);
+      }
+      if (this._derived?.atoutDemolisseur) {
         resistance = Math.ceil(resistance / 2);
       }
       const result = this._getDegreeOfSuccess(roll, resistance, typeDeDe);
       
       let extraText = `<div style="margin-top: 6px; padding: 4px; background: rgba(0,0,0,0.05); border: 1px solid #c19a5b; border-radius: 3px; font-size: 12px; color: #0e3a47;">
-        <p><b>${targetActor.name}</b>${this.flags?.atoutDemolisseur ? ` <small style="color:#0e3a47;">[Démolisseur : Rés. Phys. ${resistance}]</small>` : ""} → <span style="color:${result.success ? "#2b7a4b" : "#b32424"}; font-weight:bold;">${result.degreeLabel}</span></p>`;
+        <p><b>${foundry.utils.escapeHTML(targetActor.name)}</b>${this._derived?.atoutDemolisseur ? ` <small style="color:#0e3a47;">[Démolisseur : Rés. Phys. ${resistance}]</small>` : ""} → <span style="color:${result.success ? "#2b7a4b" : "#b32424"}; font-weight:bold;">${result.degreeLabel}</span></p>`;
 
       if (result.success) {
         if (["standard", "major", "spectacular"].includes(result.degree)) {
-          extraText += `<p style="color: #b32424; font-weight: bold; font-size: 11px;">💥 Cible RENVERSÉE !</p>`;
-          // Toggle status 'prone' onto target if they don't have it already
-          if (!targetActor.statuses.has("prone")) {
-             await targetActor.toggleStatusEffect("prone", { active: true });
+          if (hasEquippedArmorEnchantment(targetActor, "cryonique")) {
+            extraText += `<p style="color: #0e3a47; font-weight: bold; font-size: 11px;">❄️ Armure Cryonique : immunité au Renversement !</p>`;
+          } else {
+            extraText += `<p style="color: #b32424; font-weight: bold; font-size: 11px;">💥 Cible RENVERSÉE !</p>`;
+            if (targetActor?.isOwner && !targetActor.statuses.has("prone")) {
+              await targetActor.toggleStatusEffect("prone", { active: true });
+            }
           }
         } else if (result.degree === "partial") {
           extraText += `<p style="color: #555; font-style: italic; font-size: 11px;">Dégâts uniquement, la cible n'est pas renversée.</p>`;
@@ -1658,7 +1624,7 @@ export class LoreAndLegacyActor extends Actor {
       flavorText += extraText;
     }
 
-    roll.toMessage({
+    await roll.toMessage({
       speaker: ChatMessage.getSpeaker({ actor: this }),
       flavor: flavorText
     });
@@ -1670,10 +1636,9 @@ export class LoreAndLegacyActor extends Actor {
     const attribut = this.system.attributs[attrKey];
     const attrScore = attribut.total || 0;
     
-    const nomsFormates = { caractere: "Caractère", discernement: "Discernement", maitrise: "Maîtrise", prestance: "Prestance", robustesse: "Robustesse", vigueur: "Vigueur", fortune: "Fortune" };
-    const nomAffiche = nomsFormates[attrKey] || attrKey;
+    const nomAffiche = ATTRIBUT_LABELS[attrKey] || attrKey;
 
-    const hasPerf = Boolean(this.flags?.perfectionnements?.[attrKey]);
+    const hasPerf = Boolean(this._derived?.perfectionnements?.[attrKey]);
     const die = hasPerf ? "d8" : "d6";
 
     let formula = `1${die} + ${attrScore}`;
@@ -1682,11 +1647,12 @@ export class LoreAndLegacyActor extends Actor {
       flavorText += ` <span style="color:#0e3a47; font-size:11px; font-weight:bold;">[Perfectionnement : D8]</span>`;
     }
 
-    const energieFortune = options.fortune === undefined && Boolean(this.flags?.energieDesespoirActive);
+    const energieFortune = options.fortune === undefined && Boolean(this._derived?.energieDesespoirActive);
     const isFortune = options.fortune !== undefined ? options.fortune : (attribut.finalFortune || energieFortune);
-    const berserkerAdversite = options.adversite === undefined && Boolean(this.flags?.equipBerserker);
-    const jouetDuDestinTriggered = Boolean(isFortune && this.flags?.jouetDuDestin);
-    const isAdversite = options.adversite !== undefined ? options.adversite : (attribut.finalAdversite || berserkerAdversite || jouetDuDestinTriggered);
+    const berserkerAdversite = options.adversite === undefined && Boolean(this._derived?.equipBerserker);
+    const bourrinAdversite = options.adversite === undefined && Boolean(this._derived?.traitBourrinMalus);
+    const jouetDuDestinTriggered = Boolean(isFortune && this._derived?.jouetDuDestin);
+    const isAdversite = options.adversite !== undefined ? options.adversite : (attribut.finalAdversite || berserkerAdversite || bourrinAdversite || jouetDuDestinTriggered);
 
     if (isFortune) {
       formula += ` + 1${die}[fortune]`;
@@ -1697,26 +1663,16 @@ export class LoreAndLegacyActor extends Actor {
     if (isAdversite) {
       formula = `1${die} + max(0, ${attrScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
       const advSources = [];
-      if (berserkerAdversite) advSources.push(this.flags.equipBerserkerSource || "Implant berserker");
+      if (berserkerAdversite) advSources.push(this._derived.equipBerserkerSource || "Implant berserker");
+      if (bourrinAdversite) advSources.push("Bourrin");
       if (jouetDuDestinTriggered) advSources.push("Jouet du Destin");
       const advSrc = advSources.length ? ` (${advSources.join(", ")})` : "";
       flavorText += ` <span style="color:#b32424; font-weight:bold;">[- Adversité${advSrc}]</span>`;
     }
     
-    let roll = new Roll(formula);
-
-    for (let term of roll.terms) {
-      if (term.flavor === "fortune") {
-        if (!term.options) term.options = {};
-        term.options.colorset = "fortune";
-      } else if (term.flavor === "adversite") {
-        if (!term.options) term.options = {};
-        term.options.colorset = "adversite";
-      }
-    }
-
+    const roll = tagRollColorsets(new Roll(formula));
     await roll.evaluate();
-    roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
+    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
   }
 
   async rollArme(itemId, options = {}) {
@@ -1748,7 +1704,7 @@ export class LoreAndLegacyActor extends Actor {
 
       const porteeMoyenne = parsePortee(parts[0]);
       let porteeMax = parsePortee(parts[1] || parts[0]);
-      if (this.flags?.mauvaiseVueActive && porteeMax > 0) {
+      if (this._derived?.mauvaiseVueActive && porteeMax > 0) {
         porteeMax = Math.floor(porteeMax / 2);
       }
 
@@ -1762,14 +1718,8 @@ export class LoreAndLegacyActor extends Actor {
         for (let t of targets) {
            let dist = 0;
            
-           // Nouvelle méthode (Foundry V12+)
            if (canvas.grid.measurePath) {
              dist = canvas.grid.measurePath([activeToken.center, t.center]).distance;
-           } 
-           // Ancienne méthode (Foundry V11 et inférieur)
-           else if (canvas.grid.measureDistances) {
-             const ray = new Ray(activeToken.center, t.center);
-             dist = canvas.grid.measureDistances([{ ray }], { gridSpaces: true })[0];
            }
            
            if (dist > maxDist) maxDist = dist;
@@ -1796,11 +1746,13 @@ export class LoreAndLegacyActor extends Actor {
       }
     }
 
-    // Scope : annule l'Adversité due à la longue portée
-    let scopeCancelledLongRange = false;
-    if (isLonguePortee && this.flags?.equipCancelLongRange) {
+    // Scope ou Trait Tireur d'Élite : annule l'Adversité due à la longue portée
+    let cancelLongRangeLabel = "";
+    if (isLonguePortee && (this._derived?.equipCancelLongRange || this._derived?.traitTireurElite)) {
       isLonguePortee = false;
-      scopeCancelledLongRange = true;
+      cancelLongRangeLabel = this._derived?.traitTireurElite
+        ? "Tireur d'Élite"
+        : (this._derived.equipCancelLongRangeSource || "Scope");
     }
 
     // Fusil de précision : Adversité si la cible est à moins de 50m
@@ -1820,38 +1772,29 @@ export class LoreAndLegacyActor extends Actor {
     const score = competence ? Number(competence.system.valeur || 0) : 0;
     const usesAttribute = !competence || score <= 0;
     const baseScore = usesAttribute ? Number(attribut.total || 0) : score;
-    const die = usesAttribute ? (this.flags?.perfectionnements?.[attributKey] ? "d8" : "d6") : "d10";
+    const die = usesAttribute ? (this._derived?.perfectionnements?.[attributKey] ? "d8" : "d6") : "d10";
     
     let isFortune = competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune;
     let isAdversite = competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite;
-
-    if (isArcanotech && this.flags?.fortuneArcanotech) isFortune = true;
-    if (isArcanotech && this.flags?.adversiteArcanotech) isAdversite = true;
 
     // Effets de Traits et d'équipement sur le jet d'attaque (Brutal, Finesse, Sale Caractère, Implant berserker, Énergie du Désespoir...)
     const equipEffects = this.getCapaciteEffects(skillName, { forceCombat: true, isAttackRoll: true });
     if (equipEffects.fortune) isFortune = true;
     if (equipEffects.adversite) isAdversite = true;
 
-    const getWeaponEquipOrder = (w) => {
-      const ord = w.flags?.["lore-and-legacy"]?.equipOrder;
-      return (typeof ord === "number" && Number.isFinite(ord)) ? ord : 0;
-    };
-    const equippedWeapons = this.items
-      .filter(i => i.system?.equipe && (i.type === "arme" || (i.type === "arcanotech" && ["armeMelee", "armeTir", "armeJet"].includes(i.system.sousType))))
-      .sort((a, b) => (getWeaponEquipOrder(a) - getWeaponEquipOrder(b)) || a.name.localeCompare(b.name));
+    const equippedWeapons = sortEquippedWeapons(
+      this.items.filter(i => i.system?.equipe && isWeaponItem(i))
+    );
 
     let bonusMainDominante = 0;
-    if (this.flags?.mainDominante && arme.system.mains !== "2M") {
-      const armeNorm = LoreAndLegacyActor.normalizeText(arme.name);
-      const isNatural = armeNorm.includes("mains nues") || armeNorm.includes("poings d'acier") || armeNorm.includes("morsure");
-      if (!isNatural && equippedWeapons.length > 0 && equippedWeapons[0].id === arme.id) {
+    if (this._derived?.mainDominante && arme.system.mains !== "2M") {
+      if (!isNaturalWeaponName(arme.name) && equippedWeapons.length > 0 && equippedWeapons[0].id === arme.id) {
         bonusMainDominante = 2;
       }
     }
 
     // --- GESTION DU TRAIT AMBIDEXTRE (Compagnon p. 41 : 2e attaque gratuite UNIQUEMENT avec la seconde main, hors armes 2M) ---
-    const hasAmbidextre = Boolean(this.flags?.ambidextre);
+    const hasAmbidextre = Boolean(this._derived?.ambidextre);
     const isTwoHanded = arme.system.mains === "2M";
     const equipped1M = equippedWeapons.filter(w => w.system.mains !== "2M");
     const isOffhandSlot = equippedWeapons.length >= 2 && equippedWeapons[0].id !== arme.id;
@@ -1909,7 +1852,7 @@ export class LoreAndLegacyActor extends Actor {
     }
 
     const effectiveScore = baseScore + Number(equipEffects.bonus || 0) + bonusMainDominante;
-    const jouetDuDestinTriggered = Boolean(isFortune && this.flags?.jouetDuDestin);
+    const jouetDuDestinTriggered = Boolean(isFortune && this._derived?.jouetDuDestin);
 
     // --- 3. LANCEMENT DES DÉS ---
     const nbTirs = isRafale ? 2 : 1;
@@ -1920,8 +1863,8 @@ export class LoreAndLegacyActor extends Actor {
       // On cumule l'Adversité du personnage avec l'Adversité de la longue portée, courte portée sniper ou Jouet du Destin
       let currentAdversite = isAdversite || isLonguePortee || isCourteDistanceSniper || jouetDuDestinTriggered;
 
-      if (scopeCancelledLongRange && tir === 1) {
-        extraFlavor += `<br><span style="color:#2a7b36; font-weight:bold; font-size:12px;">[🔭 ${this.flags.equipCancelLongRangeSource || "Scope"} : Adversité longue portée annulée]</span>`;
+      if (cancelLongRangeLabel && tir === 1) {
+        extraFlavor += `<br><span style="color:#2a7b36; font-weight:bold; font-size:12px;">[🔭 ${cancelLongRangeLabel} : Adversité longue portée annulée]</span>`;
       }
 
       if (isLonguePortee && tir === 1) {
@@ -1960,22 +1903,8 @@ export class LoreAndLegacyActor extends Actor {
         }
       }
 
-      let formula = `1${die} + ${effectiveScore}`;
-      if (isFortune) formula += ` + 1${die}[fortune]`;
-      if (currentAdversite) {
-        formula = `1${die} + max(0, ${effectiveScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
-      }
-
-      const roll = new Roll(formula);
-      for (const term of roll.terms) {
-        if (term.flavor === "fortune") {
-          term.options ??= {};
-          term.options.colorset = "fortune";
-        } else if (term.flavor === "adversite") {
-          term.options ??= {};
-          term.options.colorset = "adversite";
-        }
-      }
+      const formula = buildLoreRollFormula(die, effectiveScore, { fortune: isFortune, adversite: currentAdversite });
+      const roll = tagRollColorsets(new Roll(formula));
 
       await roll.evaluate();
 
@@ -2016,7 +1945,7 @@ export class LoreAndLegacyActor extends Actor {
           : "";
 
         let extraEffectsHtml = "";
-        if (this.flags?.atoutLutteur && isMainsNuesLutteur && isStandardPlus) {
+        if (this._derived?.atoutLutteur && isMainsNuesLutteur && isStandardPlus) {
           if (hasEquippedArmorEnchantment(targetActor, "cryonique")) {
             extraEffectsHtml += `<br><span style="color:#0e3a47; font-weight:bold; font-size:11px;">❄️ Armure Cryonique : immunité au Renversement (Lutteur annulé) !</span>`;
           } else {
@@ -2077,23 +2006,24 @@ export class LoreAndLegacyActor extends Actor {
     if (!arme) return;
 
     const dialogContent = `
-      <div style="text-align: center; margin-bottom: 10px;">
-        <p>L'attaque avec <b>${arme.name}</b> a touché !</p>
-        <p style="font-size: 12px; color: #555;">Choisissez le degré de réussite obtenu :</p>
+      <div class="lnl-dialog-box" style="text-align: center;">
+        <p style="margin: 0 0 6px;">L'attaque avec <b>${foundry.utils.escapeHTML(arme.name)}</b> a touché !</p>
+        <p style="font-size: 12px; color: var(--lnl-text-muted); margin: 0;">Choisissez le degré de réussite obtenu :</p>
       </div>
     `;
 
-    new Dialog({
-      title: "⚔️ Jet de dégâts manuel",
+    await foundry.applications.api.DialogV2.wait({
+      window: { title: "⚔️ Jet de dégâts manuel" },
+      position: { width: 520 },
+      rejectClose: false,
       content: dialogContent,
-      buttons: {
-        partial: { label: "Partielle (x0.5)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite partielle", 0.5) },
-        standard: { label: "Standard (x1)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite standard", 1) },
-        major: { label: "Majeure (x1.5)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite majeure", 1.5) },
-        spectacular: { label: "Spectaculaire (x2)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite spectaculaire", 2) }
-      },
-      default: "standard"
-    }, { width: 500 }).render(true);
+      buttons: [
+        { action: "partial", label: "Partielle (×0,5)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite partielle", 0.5) },
+        { action: "standard", label: "Standard (×1)", default: true, callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite standard", 1) },
+        { action: "major", label: "Majeure (×1,5)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite majeure", 1.5) },
+        { action: "spectacular", label: "Spectaculaire (×2)", callback: () => this.rollArmeDegats(itemId, "Cible Inconnue", "Réussite spectaculaire", 2) }
+      ]
+    });
   }
 
   _getDegreeOfSuccess(roll, difficulty, die) {
@@ -2101,8 +2031,8 @@ export class LoreAndLegacyActor extends Actor {
     const halfDifficulty = Math.ceil(difficulty / 2);
     const majorDifficulty = Math.ceil(difficulty * 1.5);
     
-    const fortuneOnOne = Boolean(this.flags?.convergenceCosmique || this.flags?.atoutChanceux);
-    const adversityOnOne = Boolean(this.flags?.convergenceCosmique);
+    const fortuneOnOne = Boolean(this._derived?.convergenceCosmique || this._derived?.atoutChanceux);
+    const adversityOnOne = Boolean(this._derived?.convergenceCosmique);
     const fortuneMax = roll.dice.some(term => term.flavor === "fortune" && (Number(term.total) === term.faces || (fortuneOnOne && Number(term.total) === 1)));
     const adversityMax = roll.dice.some(term => term.flavor === "adversite" && (Number(term.total) === term.faces || (adversityOnOne && Number(term.total) === 1)));
 
@@ -2129,7 +2059,7 @@ export class LoreAndLegacyActor extends Actor {
     if (isCoupDuSort) {
        finalLabel += ` <br><span style="color:#d97711; font-weight:bold; font-size:14px; text-transform:uppercase;">⚡ Coup du Sort ⚡</span>`;
     }
-    if (degree === "spectacular" && this.flags?.atoutOpportuniste) {
+    if (degree === "spectacular" && this._derived?.atoutOpportuniste) {
       finalLabel += ` <br><span style="color:#2a7b36; font-weight:bold; font-size:12px;">✨ Opportuniste : Dés de Fortune régénérés !</span>`;
       if (this.type === "personnage") {
         const maxFort = Number(this.system.attributs?.fortune?.total || 0);
@@ -2173,7 +2103,7 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     }
 
     // --- APPLICATION DE L'ATOUT ARTISTE MARTIAL (+2 dégâts en Combat Rapproché avant Degré de Réussite) ---
-    if (isMelee && this.flags?.atoutArtisteMartial) {
+    if (isMelee && this._derived?.atoutArtisteMartial) {
       formula = `(${formula}) + 2`;
       flavorText += `<br><span style="color:#0e3a47; font-size:11px; font-weight:bold;">[+ Artiste Martial (+2)]</span>`;
     }
@@ -2207,15 +2137,15 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     }
 
     // --- TRAITS SUR LES JETS DE DÉGÂTS (Finesse, Brutal, Boucher) ---
-    if (this.flags?.traitFinesse) {
+    if (this._derived?.traitFinesse) {
       formula = `(${formula}) + ${die}[fortune]`;
       flavorText += `<br><span style="color:#2a7b36; font-size:11px; font-weight:bold;">[+ Fortune (Finesse)]</span>`;
     }
-    if (this.flags?.traitBrutalMalus) {
+    if (this._derived?.traitBrutalMalus) {
       formula = `(${formula}) - ${die}[adversite]`;
       flavorText += `<br><span style="color:#b32424; font-size:11px; font-weight:bold;">[- Adversité (Brutal)]</span>`;
     }
-    if (this.flags?.boucher) {
+    if (this._derived?.boucher) {
       flavorText += `<br><span style="color:#b32424; font-size:11px; font-weight:bold;">[🔪 Boucher : Seuil de Blessure cible / 2]</span>`;
     }
 
@@ -2229,7 +2159,7 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     let baseDamage = roll.total;
 
     // --- APPLICATION DU TRAIT MAIN LOURDE ---
-    if (this.flags?.mainLourde) {
+    if (this._derived?.mainLourde) {
       const isUnarmed = arme.name.toLowerCase().includes("mains nues") || 
                         arme.name.toLowerCase().includes("poings d'acier") || 
                         arme.name.toLowerCase().includes("morsure");
@@ -2296,52 +2226,40 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const cd = Number(arme.cd || 0);
     const isFortune = options.fortune === true;
     const isAdversite = options.adversite === true;
-    let formula = `1d8 + ${cd}`;
     let flavorText = `Dégâts : <b>${arme.nom}</b> (1D8 + ${cd})`;
 
     if (isFortune) {
-      formula += " + 1d8[fortune]";
       flavorText += ' <span style="color:#2a7b36; font-weight:bold;">[+ Fortune]</span>';
     }
 
     if (isAdversite) {
-      formula = `1d8 + max(0, ${cd} - 1d8[adversite])${isFortune ? " + 1d8[fortune]" : ""}`;
       flavorText += ' <span style="color:#b32424; font-weight:bold;">[- Adversité]</span>';
     }
 
-    const roll = new Roll(formula);
-    for (const term of roll.terms) {
-      if (term.flavor === "fortune") term.options.colorset = "fortune";
-      else if (term.flavor === "adversite") term.options.colorset = "adversite";
-    }
-
+    const formula = buildLoreRollFormula("d8", cd, { fortune: isFortune, adversite: isAdversite });
+    const roll = tagRollColorsets(new Roll(formula));
     await roll.evaluate();
-    roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
+    await roll.toMessage({ speaker: ChatMessage.getSpeaker({ actor: this }), flavor: flavorText });
   }
 
   async rollCarline(difficulte, options = {}) {
     const attributKey = "robustesse";
     const attribut = this.system.attributs[attributKey] || { total: 0, finalFortune: false, finalAdversite: false };
     
-    const competence = this.items.find(item => item.type === "capacite" && item.name.toLowerCase().includes("immunité"));
+    const competence = this.items.find(item => item.type === "capacite" && normalizeText(item.name).includes("immunite"));
     const score = competence ? Number(competence.system.valeur || 0) : 0;
     const usesAttribute = !competence || score <= 0;
-    const baseScore = usesAttribute ? Number(attribut.total || 0) : score;
-    const die = usesAttribute ? (this.flags?.perfectionnements?.robustesse ? "d8" : "d6") : "d10";
+    const equipEffects = this.getCapaciteEffects("immunite");
+    const baseScore = (usesAttribute ? Number(attribut.total || 0) : score) + Number(equipEffects.bonus || 0);
+    const die = usesAttribute ? (this._derived?.perfectionnements?.robustesse ? "d8" : "d6") : "d10";
 
-    let isFortune = (competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune) || options.fortune || Boolean(this.flags?.energieDesespoirActive);
-    let isAdversite = (competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite) || options.adversite;
-    if (isFortune && this.flags?.jouetDuDestin) isAdversite = true;
+    let isFortune = (competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune) || options.fortune || equipEffects.fortune || Boolean(this._derived?.energieDesespoirActive);
+    let isAdversite = (competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite) || options.adversite || equipEffects.adversite;
+    if (isFortune && this._derived?.jouetDuDestin) isAdversite = true;
 
-    let formula = `1${die} + ${baseScore}`;
-    if (isFortune) formula += ` + 1${die}[fortune]`;
-    if (isAdversite) formula = `1${die} + max(0, ${baseScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
-
-    const roll = await new Roll(formula, this.getRollData()).evaluate();
-    for (const term of roll.terms || roll.dice) {
-      if (term.flavor === "fortune") term.options.colorset = "fortune";
-      else if (term.flavor === "adversite") term.options.colorset = "adversite";
-    }
+    const formula = buildLoreRollFormula(die, baseScore, { fortune: isFortune, adversite: isAdversite });
+    const roll = tagRollColorsets(new Roll(formula, this.getRollData()));
+    await roll.evaluate();
 
     const result = this._getDegreeOfSuccess(roll, difficulte, die);
     let damagesHtml = "";
@@ -2377,15 +2295,15 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     let diceHtml = await roll.render();
     
     const htmlContent = `
-      <div class="lore-and-legacy chat-card">
-        <header class="card-header flexrow">
-          <h3 style="color:black; font-size:13px; font-weight:normal; margin:0; text-transform:uppercase;">Résistance au Poison (Carline)</h3>
-        </header>
-        <div class="card-content" style="margin-bottom: 5px;">
-          <p style="margin:2px 0;"><b>${competence ? "Capacité" : "Attribut"} :</b> ${competence ? "Immunité" : "Robustesse"} contre DD <b>${difficulte}</b></p>
+      <div class="lnl-chat-card">
+        <div class="lnl-chat-header">
+          <i class="fas fa-skull-crossbones"></i> Résistance au Poison (Carline)
+        </div>
+        <div style="margin-bottom: 6px;">
+          <b>${competence ? "Capacité" : "Attribut"} :</b> ${competence ? "Immunité" : "Robustesse"} contre DD <b>${difficulte}</b>
         </div>
         ${diceHtml}
-        <div class="card-result" style="background: ${effectColor}; color: white; padding: 5px; text-align: center; border-radius: 3px; margin-top: 5px;">
+        <div class="lnl-chat-result" style="background: ${effectColor}; color: #fff;">
           ${damagesHtml}
         </div>
       </div>
@@ -2402,7 +2320,7 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const sortilege = this.items.get(itemId);
     if (!sortilege || sortilege.type !== "sortilege") return;
 
-    if (this.flags?.inalterable) {
+    if (this._derived?.inalterable) {
       ui.notifications.warn(`${this.name} possède le Trait Inaltérable et ne peut pas lancer de sortilèges.`);
       return;
     }
@@ -2419,30 +2337,21 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const score = competence ? Number(competence.system.valeur || 0) : 0;
     const usesAttribute = !competence || score <= 0;
     const baseScore = usesAttribute ? Number(attribut.total || 0) : score;
-    const die = usesAttribute ? (this.flags?.perfectionnements?.discernement ? "d8" : "d6") : "d10";
+    const die = usesAttribute ? (this._derived?.perfectionnements?.discernement ? "d8" : "d6") : "d10";
 
     let isFortune = competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune;
     let isAdversite = competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite;
-
-    if (this.flags?.fortuneSorcellerie) isFortune = true;
 
     // Effets de Traits & d'équipement sur la Sorcellerie (ex: Catalyseur éthérique, Implant berserker, Énergie du Désespoir)
     const equipEffects = this.getCapaciteEffects("sorcellerie", { forceCombat: sortilege.system.sortAttaque === true });
     if (equipEffects.fortune) isFortune = true;
     if (equipEffects.adversite) isAdversite = true;
-    const jouetDuDestinTriggered = Boolean(isFortune && this.flags?.jouetDuDestin);
+    const jouetDuDestinTriggered = Boolean(isFortune && this._derived?.jouetDuDestin);
     if (jouetDuDestinTriggered) isAdversite = true;
     const effectiveScore = baseScore + Number(equipEffects.bonus || 0);
 
-    let formula = `1${die} + ${effectiveScore}`;
-    if (isFortune) formula += ` + 1${die}[fortune]`;
-    if (isAdversite) formula = `1${die} + max(0, ${effectiveScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
-
-    const roll = new Roll(formula);
-    for (const term of roll.dice) {
-      if (term.flavor === "fortune") term.options.colorset = "fortune";
-      else if (term.flavor === "adversite") term.options.colorset = "adversite";
-    }
+    const formula = buildLoreRollFormula(die, effectiveScore, { fortune: isFortune, adversite: isAdversite });
+    const roll = tagRollColorsets(new Roll(formula));
 
     await roll.evaluate();
 
@@ -2491,11 +2400,11 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
         const targetLabel = targetActor?.name || token.name;
         
         let difficulteValue = 0;
-        let difficulteNom = "";
+        let targetResKey = "resMag";
 
         const diffNorm = LoreAndLegacyActor.normalizeText(sortilege.system.difficulte || "");
         if (nomSort.includes("brise-os")) {
-          difficulteNom = "Résistance physique (x2)";
+          targetResKey = "resPhys";
           difficulteValue = Number(targetActor?.system?.secondaires?.resPhys?.value || 0) * 2;
         } else if (
           diffNorm.includes("resistance physique") ||
@@ -2503,19 +2412,27 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
           nomSort.includes("grêlons") || nomSort.includes("grelons") ||
           nomSort.includes("projectile brûlant") || nomSort.includes("projectile brulant")
         ) {
-          difficulteNom = "Résistance physique";
+          targetResKey = "resPhys";
           difficulteValue = Number(targetActor?.system?.secondaires?.resPhys?.value || 0);
         } else if (diffNorm.includes("resistance mentale")) {
-          difficulteNom = "Résistance mentale";
+          targetResKey = "resMent";
           difficulteValue = Number(targetActor?.system?.secondaires?.resMent?.value || 0);
         } else if (diffNorm.includes("resistance magique")) {
-          difficulteNom = "Résistance magique";
+          targetResKey = "resMag";
           difficulteValue = Number(targetActor?.system?.secondaires?.resMag?.value || 0);
         } else {
           const isIllusoire = sortilege.system.typeMagie === "illusoire";
-          const resKey = isIllusoire ? "resMent" : "resMag";
-          difficulteNom = isIllusoire ? "Résistance mentale" : "Résistance magique";
-          difficulteValue = Number(targetActor?.system?.secondaires?.[resKey]?.value || 0);
+          targetResKey = isIllusoire ? "resMent" : "resMag";
+          difficulteValue = Number(targetActor?.system?.secondaires?.[targetResKey]?.value || 0);
+        }
+
+        // Sur les PNJ (stats manuelles), applique un éventuel malus actif Gravitique / Éthérique / Psionique (÷ 2)
+        if (targetActor?.type === "pnj") {
+          const debuffByRes = { resPhys: "gravitique", resMag: "etherique", resMent: "psionique" };
+          const debuffKey = debuffByRes[targetResKey];
+          if (debuffKey && targetActor.effects?.some(e => !e.disabled && e.getFlag("lore-and-legacy", "enchantDebuff") === debuffKey)) {
+            difficulteValue = Math.ceil(difficulteValue / 2);
+          }
         }
 
         const result = this._getDegreeOfSuccess(roll, difficulteValue, die);
@@ -2554,15 +2471,7 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
       }
     }
 
-    const typeMagieLabels = {
-      illusoire: "Magie Illusoire",
-      materielle: "Magie Matérielle",
-      rituelle: "Magie Rituelle",
-      "magie-personnelle": "Magie Personnelle",
-      antimagie: "Antimagie",
-      divinatoire: "Magie Divinatoire"
-    };
-    const typeMagieAffiche = typeMagieLabels[sortilege.system.typeMagie] || sortilege.system.typeMagie;
+    const typeMagieAffiche = TYPE_MAGIE_LABELS[sortilege.system.typeMagie] || sortilege.system.typeMagie;
 
     const skillLabel = competence ? `Capacité : <b>Sorcellerie</b>` : `Attribut : <b>Discernement</b> (sans Sorcellerie)`;
     let equipFlavor = "";
@@ -2610,7 +2519,7 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const invocation = this.items.get(itemId);
     if (!invocation || invocation.type !== "invocation") return;
 
-    if (this.flags?.inalterable) {
+    if (this._derived?.inalterable) {
       ui.notifications.warn(`${this.name} possède le Trait Inaltérable et ne peut pas invoquer d'esprits.`);
       return;
     }
@@ -2628,32 +2537,23 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const score = competence ? Number(competence.system.valeur || 0) : 0;
     const usesAttribute = !competence || score <= 0;
     const baseScore = usesAttribute ? Number(attribut.total || 0) : score;
-    const die = usesAttribute ? (this.flags?.perfectionnements?.[attributKey] ? "d8" : "d6") : "d10";
+    const die = usesAttribute ? (this._derived?.perfectionnements?.[attributKey] ? "d8" : "d6") : "d10";
 
     let isFortune = competence ? competence.system.fortune || attribut.finalFortune : attribut.finalFortune;
     let isAdversite = competence ? competence.system.adversite || attribut.finalAdversite : attribut.finalAdversite;
-
-    // Application du Trait Animiste (qui donne un drapeau fortuneSpiritisme)
-    if (this.flags?.fortuneSpiritisme) isFortune = true;
 
     // Effets de Traits & d'équipement sur le Spiritisme (ex: Catalyseur psychokinétique, Implant berserker, Énergie du Désespoir)
     const equipEffects = this.getCapaciteEffects("spiritisme", { forceCombat: false });
     if (equipEffects.fortune) isFortune = true;
     if (equipEffects.adversite) isAdversite = true;
-    const jouetDuDestinTriggered = Boolean(isFortune && this.flags?.jouetDuDestin);
+    const jouetDuDestinTriggered = Boolean(isFortune && this._derived?.jouetDuDestin);
     if (jouetDuDestinTriggered) isAdversite = true;
     const effectiveScore = baseScore + Number(equipEffects.bonus || 0);
 
     // --- 3. LANCEMENT DES DÉS ---
-    let formula = `1${die} + ${effectiveScore}`;
-    if (isFortune) formula += ` + 1${die}[fortune]`;
-    if (isAdversite) formula = `1${die} + max(0, ${effectiveScore} - 1${die}[adversite])${isFortune ? ` + 1${die}[fortune]` : ""}`;
-
-    const roll = await new Roll(formula, this.getRollData()).evaluate();
-    for (const term of roll.dice) {
-      if (term.flavor === "fortune") term.options.colorset = "fortune";
-      else if (term.flavor === "adversite") term.options.colorset = "adversite";
-    }
+    const formula = buildLoreRollFormula(die, effectiveScore, { fortune: isFortune, adversite: isAdversite });
+    const roll = tagRollColorsets(new Roll(formula, this.getRollData()));
+    await roll.evaluate();
 
     // --- 4. CALCUL DU DEGRÉ DE RÉUSSITE ---
     const difficulte = Number(invocation.system.difficulte || 10);
@@ -2690,9 +2590,10 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     if (invocAdvSources.length) equipFlavor += ` <span style="color:#b32424; font-size:11px; font-weight:bold;">[- Adv. (${invocAdvSources.join(", ")})]</span>`;
     const rollHtml = await roll.render();
     
-    ChatMessage.create({
+    await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: this }),
-      flavor: `Invocation : <b>${invocation.name}</b><br>${skillLabel} | Coût : ${pmData.coutAffiche}${equipFlavor}`,
+      rolls: [roll],
+      flavor: `Invocation : <b>${foundry.utils.escapeHTML(invocation.name)}</b><br>${skillLabel} | Coût : ${pmData.coutAffiche}${equipFlavor}`,
       content: `
         ${rollHtml}
         <div style="margin-top: 8px; padding: 5px; border-top: 2px dashed ${successColor}; text-align: center; background: ${successColor}1A; border-radius: 3px;">
@@ -2707,19 +2608,25 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
     const sortilege = this.items.get(itemId);
     if (!sortilege) return;
 
-    const dialogContent = `<div style="text-align: center; margin-bottom: 10px;"><p>Le sortilège <b>${sortilege.name}</b> a touché !</p><p style="font-size: 12px; color: #555;">Choisissez le degré de réussite obtenu :</p></div>`;
+    const dialogContent = `
+      <div class="lnl-dialog-box" style="text-align: center;">
+        <p style="margin: 0 0 6px;">Le sortilège <b>${foundry.utils.escapeHTML(sortilege.name)}</b> a touché !</p>
+        <p style="font-size: 12px; color: var(--lnl-text-muted); margin: 0;">Choisissez le degré de réussite obtenu :</p>
+      </div>
+    `;
 
-    new Dialog({
-      title: "✨ Dégâts magiques manuels",
+    await foundry.applications.api.DialogV2.wait({
+      window: { title: "✨ Dégâts magiques manuels" },
+      position: { width: 520 },
+      rejectClose: false,
       content: dialogContent,
-      buttons: {
-        partial: { label: "Partielle (x0.5)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite partielle", 0.5) },
-        standard: { label: "Standard (x1)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite standard", 1) },
-        major: { label: "Majeure (x1.5)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite majeure", 1.5) },
-        spectacular: { label: "Spectaculaire (x2)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite spectaculaire", 2) }
-      },
-      default: "standard"
-    }, { width: 500 }).render(true);
+      buttons: [
+        { action: "partial", label: "Partielle (×0,5)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite partielle", 0.5) },
+        { action: "standard", label: "Standard (×1)", default: true, callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite standard", 1) },
+        { action: "major", label: "Majeure (×1,5)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite majeure", 1.5) },
+        { action: "spectacular", label: "Spectaculaire (×2)", callback: () => this.rollSortilegeDegats(itemId, "Cible Inconnue", "Réussite spectaculaire", 2) }
+      ]
+    });
   }
 
 /*
@@ -2727,48 +2634,127 @@ async rollArmeDegats(itemId, targetName, degree, multiplier, targetUuid = null) 
 * MÉTHODE POUR LES CONSOMMABLES (FIOLES, POTIONS, RATIONS, ETC.)
 * =========================================================================
 */  
-async rollConsommable(itemId) {
+  async rollConsommable(itemId) {
     const item = this.items.get(itemId);
     if (!item || item.type !== "consommable") return;
 
+    const safeActorName = foundry.utils.escapeHTML(this.name);
+    const safeItemName = foundry.utils.escapeHTML(item.name);
+
+    const consumeOneUse = async () => {
+      if (item.system.illimite) return;
+      const charges = Number(item.system.charges) || 1;
+      const quantite = Number(item.system.quantite) || 1;
+      if (charges > 1) {
+        await item.update({ "system.charges": charges - 1 });
+      } else if (quantite > 1) {
+        await item.update({ "system.quantite": quantite - 1 });
+      } else {
+        await item.delete();
+      }
+    };
+
+    // --- CAS SPÉCIFIQUE : RATIONS / VIVRES ---
+    if (item.system.typeConsommable === "vivres") {
+      const isRaffine = item.system.qualite === "raffine";
+      const formule = isRaffine ? "1d8+4" : "1d8+2";
+      const repasRoll = await new Roll(formule).evaluate();
+      const siesteMult = this._derived?.traitSieste ? 2 : 1;
+      const metaBonusPV = this._derived?.traitMetabolisme ? 2 : 0;
+      const soinPV = (repasRoll.total * siesteMult) + metaBonusPV;
+      const soinPM = repasRoll.total * siesteMult;
+
+      const sec = this.system.secondaires;
+      const nouveauxPV = Math.min(sec.pv.value + soinPV, sec.pv.max);
+      const nouveauxPM = Math.min(sec.pm.value + soinPM, sec.pm.max);
+
+      await this.update({
+        "system.secondaires.pv.value": nouveauxPV,
+        "system.secondaires.pm.value": nouveauxPM
+      });
+
+      const traitNotes = [];
+      if (siesteMult === 2) traitNotes.push("Expert de la Sieste ×2");
+      if (metaBonusPV > 0) traitNotes.push("Métabolisme +2 PV");
+      const noteHtml = traitNotes.length ? `<div style="font-size:11px; color:#2b7a4b; margin-top:2px;">[${traitNotes.join(" • ")}]</div>` : "";
+      const valDisplay = soinPV === soinPM ? `${soinPV}` : `${soinPV} PV / ${soinPM} PM`;
+
+      const rollHtml = await repasRoll.render();
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor: this }),
+        rolls: [repasRoll],
+        flavor: `🏕️ <b>${safeActorName}</b> consomme <b>${safeItemName}</b> lors d'un Bivouac`,
+        content: `
+          ${rollHtml}
+          <div style="margin-top: 8px; padding-top: 5px; border-top: 2px dashed #2b7a4b; text-align: center; background: rgba(43,122,75,0.1); border-radius: 3px; padding-bottom: 5px;">
+            <span style="font-size:12px; font-weight:bold; color:#0e3a47;">RESTAURATION (PV & PM)</span><br>
+            <span style="font-size:28px; font-weight:bold; color:#2b7a4b;">${valDisplay}</span>
+            ${noteHtml}
+          </div>
+        `
+      });
+
+      await consumeOneUse();
+      return;
+    }
+
+    // --- CONSOMMABLES GÉNÉRIQUES (potions, élixirs, antidotes, poisons...) ---
     const effetStr = String(item.system.effet || "").toUpperCase();
     const isPV = effetStr.includes("PV");
     const isPM = effetStr.includes("PM");
 
     let rollTotal = 0;
 
-    // Extraction intelligente de la formule (ex: "+ (1d8+2) PV" -> "1d8+2")
-    const formulaMatch = effetStr.match(/[\d\s\+\-dD\(\)\*\/]+/);
-    
+    // Extraction sûre d'une vraie formule de dés (ex: "+ (1d8+2) PV", "2d6+4") ou d'un bonus numérique (ex: "+4 PV")
+    const formulaMatch = effetStr.match(/(?:\(\s*)?\d+\s*[dD]\d+(?:\s*[\+\-\*\/]\s*\d+)*(?:\s*\))?(?:\s*[\+\-\*\/]\s*\d+)?|\+\s*\d+/);
+
     if (formulaMatch) {
-      // On conserve les parenthèses, et on nettoie uniquement le signe "+" isolé au début
       const rawFormula = formulaMatch[0].replace(/^\s*\+\s*/, "").trim();
-      
+
       if (rawFormula) {
         const roll = await new Roll(rawFormula, this.getRollData()).evaluate();
         rollTotal = roll.total;
-        
+
+        const modNotes = [];
+        const isPotion = item.system.typeConsommable === "potion" || normalizeText(item.name).includes("potion") || normalizeText(item.name).includes("elixir") || normalizeText(item.name).includes("fiole");
+        if (isPotion && (isPV || isPM)) {
+          if (this._derived?.traitPharmacoresistance) {
+            rollTotal = Math.ceil(rollTotal / 2);
+            modNotes.push("Pharmacorésistance ÷2");
+          } else if (this._derived?.traitPharmacosensibilite) {
+            rollTotal = Math.ceil(rollTotal * 1.5);
+            modNotes.push("Pharmacosensibilité ×1,5");
+          }
+        }
+        if (isPV && this._derived?.traitMetabolisme) {
+          rollTotal += 2;
+          modNotes.push("Métabolisme +2 PV");
+        }
+
         const targetLabel = isPV ? "Points de Vie" : (isPM ? "Points de Magie" : "Effet");
         const color = isPV ? "#b32424" : (isPM ? "#4a2c66" : "#0e3a47");
+        const modHtml = modNotes.length ? `<div style="font-size:11px; color:#0e3a47; margin-top:2px;">[${modNotes.join(" • ")}]</div>` : "";
 
         const rollHtml = await roll.render();
-        ChatMessage.create({
+        await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor: this }),
-          flavor: `🧪 <b>${this.name}</b> utilise <b>${item.name}</b>`,
+          rolls: [roll],
+          flavor: `🧪 <b>${safeActorName}</b> utilise <b>${safeItemName}</b>`,
           content: `
             ${rollHtml}
             <div style="margin-top: 8px; padding-top: 5px; border-top: 2px dashed ${color}; text-align: center; background: ${color}1A; border-radius: 3px; padding-bottom: 5px;">
               <span style="font-size:12px; font-weight:bold; color:#0e3a47; text-transform: uppercase;">${targetLabel} Restaurés</span><br>
               <span style="font-size:28px; font-weight:bold; color:${color}; text-shadow: 1px 1px 2px rgba(0,0,0,0.2);">${rollTotal}</span>
+              ${modHtml}
             </div>
           `
         });
       }
     } else {
-      // S'il n'y a pas de formule chiffrée, on affiche juste un message narratif
-      ChatMessage.create({
+      // S'il n'y a pas de formule chiffrée, on affiche un message narratif
+      await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor: this }),
-        content: `🧪 <b>${this.name}</b> utilise <b>${item.name}</b> !`
+        content: `🧪 <b>${safeActorName}</b> utilise <b>${safeItemName}</b> !`
       });
     }
 
@@ -2782,66 +2768,7 @@ async rollConsommable(itemId) {
       await this.update({ "system.secondaires.pm.value": Math.min(pm.max, pm.value + rollTotal) });
     }
 
-    // --- GESTION DE LA SUPPRESSION ---
-    if (item.system.illimite) return;
-
-    const charges = Number(item.system.charges) || 1;
-    const quantite = Number(item.system.quantite) || 1;
-
-    // Si la fiole contient plusieurs utilisations (rations, élixirs multiples)
-    if (charges > 1) {
-      await item.update({ "system.charges": charges - 1 });
-    } 
-    // Au cas où tu empilerais plusieurs fioles sur la même ligne plus tard
-    else if (quantite > 1) {
-      await item.update({ "system.quantite": quantite - 1 });
-    } 
-    // Sinon, on détruit l'objet (bouteille vide)
-    else {
-      await item.delete();
-    }
-
-    // Si l'objet est une ration / des vivres
-    if (item.system.typeConsommable === "vivres") {
-      const isRaffine = item.system.qualite === "raffine";
-      const formule = isRaffine ? "1d8+4" : "1d8+2";
-      
-      const repasRoll = await new Roll(formule).evaluate({async: true});
-      const soin = repasRoll.total;
-      
-      // Soin des PV et PM sans dépasser le maximum
-      const sec = this.system.secondaires;
-      const nouveauxPV = Math.min(sec.pv.value + soin, sec.pv.max);
-      const nouveauxPM = Math.min(sec.pm.value + soin, sec.pm.max);
-      
-      await this.update({
-        "system.secondaires.pv.value": nouveauxPV,
-        "system.secondaires.pm.value": nouveauxPM
-      });
-
-      // Affichage stylisé dans le Chat
-      const rollHtml = await repasRoll.render();
-      ChatMessage.create({
-        speaker: ChatMessage.getSpeaker({ actor: this }),
-        flavor: `🏕️ <b>${this.name}</b> consomme <b>${item.name}</b> lors d'un Bivouac`,
-        content: `
-          ${rollHtml}
-          <div style="margin-top: 8px; padding-top: 5px; border-top: 2px dashed #2b7a4b; text-align: center; background: rgba(43,122,75,0.1); border-radius: 3px; padding-bottom: 5px;">
-            <span style="font-size:12px; font-weight:bold; color:#0e3a47;">RESTAURATION (PV & PM)</span><br>
-            <span style="font-size:28px; font-weight:bold; color:#2b7a4b;">${soin}</span>
-          </div>
-        `
-      });
-
-      // Déduction de la charge de vivres
-      const charges = Number(item.system.charges) || 1;
-      if (charges > 1) {
-        await item.update({ "system.charges": charges - 1 });
-      } else {
-        await item.delete();
-      }
-      return; // Fin de l'exécution pour les vivres
-    }
+    await consumeOneUse();
   }
 
   // =========================================================================
@@ -2869,46 +2796,46 @@ async rollConsommable(itemId) {
     let isLonguePortee = false;
 
     if (needsDialog) {
-      const choice = await new Promise(resolve => {
-        let ammoHtml = hasAmmo ? `<p><i>Munitions actuelles : <b>${currentAmmo} / ${arme.system.munitionsMax}</b></i></p>` : "";
-        
-        let porteeHtml = "";
-        if (!autoCalcActive) {
-          // Si pas de tokens sur la grille, on demande au joueur d'évaluer la distance
-          porteeHtml = `
-            <div style="margin: 10px 0; padding: 10px; background: rgba(0,0,0,0.05); border-radius: 3px; border: 1px solid #c19a5b;">
-              <label style="display: flex; align-items: center; justify-content: center; gap: 5px; font-weight: bold; cursor: pointer; color: #b32424;">
-                <input type="checkbox" id="longue-portee-check"/>
-                Cible à longue portée (Adversité)
-              </label>
-            </div>
-          `;
-        } else {
-          porteeHtml = `<p style="font-size: 11px; color: #555; margin-top: 5px;"><i>Distance calculée sur la carte.</i></p>`;
-        }
+      const ammoHtml = hasAmmo ? `<p style="margin: 0 0 6px;"><i>Munitions actuelles : <b>${currentAmmo} / ${arme.system.munitionsMax}</b></i></p>` : "";
+      const porteeHtml = !autoCalcActive
+        ? `
+          <div style="margin: 8px 0 0; padding: 8px; background: rgba(0,0,0,0.05); border-radius: 3px; border: 1px solid var(--lnl-gold);">
+            <label style="display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: bold; cursor: pointer; color: var(--lnl-danger);">
+              <input type="checkbox" id="longue-portee-check" name="longuePortee" />
+              Cible à longue portée (Adversité)
+            </label>
+          </div>
+        `
+        : `<p style="font-size: 11px; color: var(--lnl-text-muted); margin: 4px 0 0;"><i>Distance calculée sur la carte.</i></p>`;
 
-        let buttons = {};
-        if (canRafale && hasAmmo) {
-           buttons.normal = { icon: '<i class="fas fa-crosshairs"></i>', label: "Tir Normal (-1)", callback: (html) => resolve({ mode: "normal", html }) };
-           buttons.rafale = { icon: '<i class="fas fa-meteor"></i>', label: "Rafale (-4)", callback: (html) => resolve({ mode: "rafale", html }) };
-        } else if (hasAmmo) {
-           buttons.normal = { icon: '<i class="fas fa-crosshairs"></i>', label: "Tirer (-1)", callback: (html) => resolve({ mode: "normal", html }) };
-        } else {
-           buttons.normal = { icon: '<i class="fas fa-crosshairs"></i>', label: "Tirer", callback: (html) => resolve({ mode: "normal", html }) };
-        }
+      const readLongRange = (button, dialog) => Boolean(getDialogRoot(dialog, button)?.querySelector("#longue-portee-check")?.checked);
+      const buttons = [];
+      if (canRafale && hasAmmo) {
+        buttons.push(
+          { action: "normal", icon: "fas fa-crosshairs", label: "Tir Normal (-1)", default: true, callback: (_ev, btn, dlg) => ({ mode: "normal", isLonguePortee: readLongRange(btn, dlg) }) },
+          { action: "rafale", icon: "fas fa-meteor", label: "Rafale (-4)", callback: (_ev, btn, dlg) => ({ mode: "rafale", isLonguePortee: readLongRange(btn, dlg) }) }
+        );
+      } else {
+        buttons.push({
+          action: "normal",
+          icon: "fas fa-crosshairs",
+          label: hasAmmo ? "Tirer (-1)" : "Tirer",
+          default: true,
+          callback: (_ev, btn, dlg) => ({ mode: "normal", isLonguePortee: readLongRange(btn, dlg) })
+        });
+      }
 
-        new Dialog({
-          title: `Tir avec ${arme.name}`,
-          content: `<div style="text-align: center; margin-bottom: 10px;">${ammoHtml}${porteeHtml}</div>`,
-          buttons: buttons,
-          default: "normal",
-          close: () => resolve(null)
-        }, { width: 350 }).render(true);
+      const choice = await foundry.applications.api.DialogV2.wait({
+        window: { title: `Tir avec ${arme.name}` },
+        position: { width: 380 },
+        rejectClose: false,
+        content: `<div class="lnl-dialog-box" style="text-align: center;">${ammoHtml}${porteeHtml}</div>`,
+        buttons
       });
 
       if (!choice) return { continue: false };
       isRafale = choice.mode === "rafale";
-      isLonguePortee = choice.html.find('#longue-portee-check').is(':checked');
+      isLonguePortee = Boolean(choice.isLonguePortee);
     }
 
     // Déduction des munitions
@@ -2996,153 +2923,147 @@ async rollConsommable(itemId) {
     }).join("");
 
     const dialogContent = `
-      <form class="lnl-ritual-form">
-        <div style="background:rgba(14,58,71,0.08); border:1px solid #c19a5b; border-radius:4px; padding:8px; margin-bottom:10px; font-size:12px;">
+      <div class="lnl-ritual-form lnl-dialog-box">
+        <div style="background:rgba(14,58,71,0.08); border:1px solid var(--lnl-gold); border-radius:4px; padding:8px; margin-bottom:10px; font-size:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
             <span><b>Coût total :</b> <span style="color:#4a2c66; font-weight:bold;">${coutTotal} PM</span></span>
             <span><b>Recommandé :</b> ${participantsRecommandes} pers. (${coutParPartAffiche} PM/pers.)</span>
           </div>
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:4px; border-top:1px dotted #c19a5b;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:4px; border-top:1px dotted var(--lnl-gold);">
             <span id="lnl-ritual-count-status" style="font-weight:bold;"></span>
             <span id="lnl-ritual-sum-status" style="font-weight:bold;"></span>
           </div>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-          <span style="font-size:12px; font-weight:bold; color:#0e3a47;">Sélectionnez les participants au rituel :</span>
+          <span style="font-size:12px; font-weight:bold; color:var(--lnl-teal);">Sélectionnez les participants au rituel :</span>
           <button type="button" id="lnl-ritual-rebalance" style="width:auto; padding:2px 8px; font-size:11px; height:24px; line-height:1;">
             <i class="fas fa-balance-scale"></i> Répartir équitablement
           </button>
         </div>
 
-        <div style="max-height:240px; overflow-y:auto; border:1px solid #c19a5b; border-radius:4px; background:#fff; margin-bottom:8px;">
+        <div style="max-height:240px; overflow-y:auto; border:1px solid var(--lnl-gold); border-radius:4px; background:#fff; margin-bottom:8px;">
           ${rowsHtml}
         </div>
-        <p style="font-size:11px; color:#555; margin:0 0 6px;">
+        <p style="font-size:11px; color:var(--lnl-text-muted); margin:0;">
           <i>Si des participants manquent, le coût en PM est automatiquement réparti entre les participants sélectionnés. Vous pouvez aussi ajuster chaque part manuellement.</i>
         </p>
-      </form>
+      </div>
     `;
 
-    const selection = await new Promise((resolve) => {
-      let settled = false;
-      const finish = (val) => {
-        if (!settled) {
-          settled = true;
-          resolve(val);
-        }
-      };
-
-      const dlg = new Dialog({
-        title: `✨ Rituel : ${sortilege.name}`,
-        content: dialogContent,
-        buttons: {
-          cast: {
-            icon: '<i class="fas fa-wand-magic-sparkles"></i>',
-            label: "Lancer le Rituel",
-            callback: (html) => {
-              const selected = [];
-              html.find(".lnl-ritual-row").each((_, el) => {
-                const row = $(el);
-                const checked = row.find(".lnl-ritual-check").is(":checked");
-                if (!checked) return;
-                const actorId = row.data("actor-id");
-                const costPM = Math.max(0, parseInt(row.find(".lnl-ritual-cost").val(), 10) || 0);
-                selected.push({ actorId, costPM, isMaster: actorId === this.id });
-              });
-              const totalAlloc = selected.reduce((sum, s) => sum + s.costPM, 0);
-              if (totalAlloc !== coutTotal) {
-                ui.notifications.warn(`La somme des PM alloués (${totalAlloc}) doit être égale au coût total du rituel (${coutTotal} PM).`);
-                finish(null);
-                return;
-              }
-              finish(selected);
+    const selection = await foundry.applications.api.DialogV2.wait({
+      window: { title: `✨ Rituel : ${sortilege.name}` },
+      position: { width: 540 },
+      rejectClose: false,
+      content: dialogContent,
+      buttons: [
+        {
+          action: "cast",
+          icon: "fas fa-wand-magic-sparkles",
+          label: "Lancer le Rituel",
+          default: true,
+          callback: (_event, button, dialog) => {
+            const root = getDialogRoot(dialog, button);
+            const selected = [];
+            root?.querySelectorAll(".lnl-ritual-row").forEach(row => {
+              const checked = row.querySelector(".lnl-ritual-check")?.checked;
+              if (!checked) return;
+              const actorId = row.dataset.actorId;
+              const costPM = Math.max(0, parseInt(row.querySelector(".lnl-ritual-cost")?.value, 10) || 0);
+              selected.push({ actorId, costPM, isMaster: actorId === this.id });
+            });
+            const totalAlloc = selected.reduce((sum, s) => sum + s.costPM, 0);
+            if (totalAlloc !== coutTotal) {
+              ui.notifications.warn(`La somme des PM alloués (${totalAlloc}) doit être égale au coût total du rituel (${coutTotal} PM).`);
+              return null;
             }
-          },
-          cancel: {
-            icon: '<i class="fas fa-times"></i>',
-            label: "Annuler",
-            callback: () => finish(null)
+            return selected;
           }
         },
-        default: "cast",
-        render: (html) => {
-          const updateSummary = () => {
-            let count = 0;
-            let totalAlloc = 0;
-            html.find(".lnl-ritual-row").each((_, el) => {
-              const row = $(el);
-              const checked = row.find(".lnl-ritual-check").is(":checked");
-              const pmCurrent = Number(row.data("pm-current") || 0);
-              const costInput = row.find(".lnl-ritual-cost");
-              const deficitSpan = row.find(".lnl-ritual-deficit");
+        {
+          action: "cancel",
+          icon: "fas fa-times",
+          label: "Annuler",
+          callback: () => null
+        }
+      ],
+      render: (_event, dialog) => {
+        const root = getDialogRoot(dialog);
+        if (!root) return;
 
-              if (checked) {
-                count++;
-                const val = Math.max(0, parseInt(costInput.val(), 10) || 0);
-                totalAlloc += val;
-                if (val > pmCurrent) {
-                  deficitSpan.text(`⚠️ -${val - pmCurrent} PV/RDC`);
-                } else {
-                  deficitSpan.text("");
-                }
-              } else {
-                deficitSpan.text("");
+        const updateSummary = () => {
+          let count = 0;
+          let totalAlloc = 0;
+          root.querySelectorAll(".lnl-ritual-row").forEach(row => {
+            const checked = Boolean(row.querySelector(".lnl-ritual-check")?.checked);
+            const pmCurrent = Number(row.dataset.pmCurrent || 0);
+            const costInput = row.querySelector(".lnl-ritual-cost");
+            const deficitSpan = row.querySelector(".lnl-ritual-deficit");
+
+            if (checked) {
+              count++;
+              const val = Math.max(0, parseInt(costInput?.value, 10) || 0);
+              totalAlloc += val;
+              if (deficitSpan) {
+                deficitSpan.textContent = val > pmCurrent ? `⚠️ -${val - pmCurrent} PV/RDC` : "";
               }
-            });
-
-            const countEl = html.find("#lnl-ritual-count-status");
-            if (count < participantsRecommandes) {
-              countEl.html(`<span style="color:#b36224;">⚠️ ${count} / ${participantsRecommandes} participants (coût majoré)</span>`);
-            } else {
-              countEl.html(`<span style="color:#2b7a4b;">✅ ${count} / ${participantsRecommandes} participants</span>`);
+            } else if (deficitSpan) {
+              deficitSpan.textContent = "";
             }
+          });
 
-            const sumEl = html.find("#lnl-ritual-sum-status");
-            const castBtn = html.closest(".dialog").find('button[data-button="cast"]');
-            if (totalAlloc === coutTotal) {
-              sumEl.html(`<span style="color:#2b7a4b;">✅ ${totalAlloc} / ${coutTotal} PM</span>`);
-              castBtn.prop("disabled", false).css("opacity", "1");
+          const countEl = root.querySelector("#lnl-ritual-count-status");
+          if (countEl) {
+            countEl.innerHTML = count < participantsRecommandes
+              ? `<span style="color:#b36224;">⚠️ ${count} / ${participantsRecommandes} participants (coût majoré)</span>`
+              : `<span style="color:#2b7a4b;">✅ ${count} / ${participantsRecommandes} participants</span>`;
+          }
+
+          const sumEl = root.querySelector("#lnl-ritual-sum-status");
+          const castBtn = root.querySelector('button[data-action="cast"]');
+          if (totalAlloc === coutTotal) {
+            if (sumEl) sumEl.innerHTML = `<span style="color:#2b7a4b;">✅ ${totalAlloc} / ${coutTotal} PM</span>`;
+            if (castBtn) { castBtn.disabled = false; castBtn.style.opacity = "1"; }
+          } else {
+            if (sumEl) sumEl.innerHTML = `<span style="color:#b32424;">❌ ${totalAlloc} / ${coutTotal} PM</span>`;
+            if (castBtn) { castBtn.disabled = true; castBtn.style.opacity = "0.5"; }
+          }
+        };
+
+        const rebalanceEvenly = () => {
+          const checkedInputs = [];
+          root.querySelectorAll(".lnl-ritual-row").forEach(row => {
+            const checked = Boolean(row.querySelector(".lnl-ritual-check")?.checked);
+            const costInput = row.querySelector(".lnl-ritual-cost");
+            if (!costInput) return;
+            if (checked) {
+              costInput.disabled = false;
+              checkedInputs.push(costInput);
             } else {
-              sumEl.html(`<span style="color:#b32424;">❌ ${totalAlloc} / ${coutTotal} PM</span>`);
-              castBtn.prop("disabled", true).css("opacity", "0.5");
+              costInput.value = "0";
+              costInput.disabled = true;
             }
-          };
+          });
 
-          const rebalanceEvenly = () => {
-            const checkedRows = [];
-            html.find(".lnl-ritual-row").each((_, el) => {
-              const row = $(el);
-              const checked = row.find(".lnl-ritual-check").is(":checked");
-              const costInput = row.find(".lnl-ritual-cost");
-              if (checked) {
-                costInput.prop("disabled", false);
-                checkedRows.push(costInput);
-              } else {
-                costInput.val(0).prop("disabled", true);
-              }
-            });
-
-            const n = Math.max(1, checkedRows.length);
-            const base = Math.floor(coutTotal / n);
-            const rem = coutTotal % n;
-            checkedRows.forEach((input, idx) => {
-              input.val(base + (idx < rem ? 1 : 0));
-            });
-
-            updateSummary();
-          };
-
-          html.find(".lnl-ritual-check").change(rebalanceEvenly);
-          html.find(".lnl-ritual-cost").on("input change", updateSummary);
-          html.find("#lnl-ritual-rebalance").click(rebalanceEvenly);
+          const n = Math.max(1, checkedInputs.length);
+          const base = Math.floor(coutTotal / n);
+          const rem = coutTotal % n;
+          checkedInputs.forEach((input, idx) => {
+            input.value = String(base + (idx < rem ? 1 : 0));
+          });
 
           updateSummary();
-        },
-        close: () => finish(null)
-      }, { width: 520 });
+        };
 
-      dlg.render(true);
+        root.querySelectorAll(".lnl-ritual-check").forEach(cb => cb.addEventListener("change", rebalanceEvenly));
+        root.querySelectorAll(".lnl-ritual-cost").forEach(inp => {
+          inp.addEventListener("input", updateSummary);
+          inp.addEventListener("change", updateSummary);
+        });
+        root.querySelector("#lnl-ritual-rebalance")?.addEventListener("click", rebalanceEvenly);
+
+        updateSummary();
+      }
     });
 
     if (!selection || selection.length === 0) {
@@ -3165,21 +3086,19 @@ async rollConsommable(itemId) {
       const warnList = deficientOthers
         .map(d => `<li><b>${foundry.utils.escapeHTML(d.actor.name)}</b> : ${d.costPM} PM demandés, seulement ${d.curPM} PM disponibles (déficit de <b>${d.deficit} PV/RDC</b>)</li>`)
         .join("");
-      const confirmDeficit = await new Promise((resolve) => {
-        new Dialog({
-          title: "⚠️ Épuisement Magique d'un Participant",
-          content: `
-            <p>Un ou plusieurs participants n'ont pas assez de PM et puiseront dans leurs PV/RDC :</p>
-            <ul style="margin:6px 0 10px 18px; color:#b32424;">${warnList}</ul>
-            <p>Confirmez-vous le lancement du rituel ?</p>
-          `,
-          buttons: {
-            yes: { icon: '<i class="fas fa-check"></i>', label: "Confirmer", callback: () => resolve(true) },
-            no: { icon: '<i class="fas fa-times"></i>', label: "Annuler", callback: () => resolve(false) }
-          },
-          default: "no",
-          close: () => resolve(false)
-        }, { width: 460 }).render(true);
+      const confirmDeficit = await foundry.applications.api.DialogV2.confirm({
+        window: { title: "⚠️ Épuisement Magique d'un Participant" },
+        position: { width: 460 },
+        rejectClose: false,
+        content: `
+          <div class="lnl-dialog-box">
+            <p style="margin: 0 0 6px;">Un ou plusieurs participants n'ont pas assez de PM et puiseront dans leurs PV/RDC :</p>
+            <ul style="margin: 6px 0 10px 18px; color: var(--lnl-danger);">${warnList}</ul>
+            <p style="margin: 0;">Confirmez-vous le lancement du rituel ?</p>
+          </div>
+        `,
+        yes: { icon: "fas fa-check", label: "Confirmer" },
+        no: { icon: "fas fa-times", label: "Annuler", default: true }
       });
       if (!confirmDeficit) return { continue: false, coutAffiche: "", ritualSummaryHtml: "" };
     }
@@ -3192,7 +3111,6 @@ async rollConsommable(itemId) {
     const activeGM = game.users.activeGM || game.users.find(u => u.isGM && u.active);
     const directUpdated = [];
     const socketToSpend = [];
-    const manualFallback = [];
 
     const summaryLines = [
       `<li><b>${foundry.utils.escapeHTML(this.name)}</b> <i>(Maître)</i> : ${masterPmRes.coutAffiche}</li>`
@@ -3204,45 +3122,18 @@ async rollConsommable(itemId) {
 
       if (targetActor.isOwner) {
         // Débit direct (MJ ou joueur propriétaire de l'acteur)
-        const curPM = Number(targetActor.system.secondaires?.pm?.value || 0);
-        const curPV = Number(targetActor.system.secondaires?.pv?.value || 0);
-        const curRDC = Number(targetActor.system.secondaires?.rdc?.value || 0);
-        let detailText = `<b>${entry.costPM} PM</b>`;
-
-        if (entry.costPM <= curPM) {
-          await targetActor.update({ "system.secondaires.pm.value": curPM - entry.costPM });
-        } else {
-          const deficit = entry.costPM - curPM;
-          let newPV = curPV;
-          let newRDC = curRDC;
-          if (deficit <= curPV) {
-            newPV = curPV - deficit;
-            detailText = `<b>${curPM} PM</b> + <span style="color:#b32424;"><b>${deficit} PV</b></span>`;
-          } else {
-            const defRDC = deficit - curPV;
-            newPV = 0;
-            newRDC = Math.max(0, curRDC - defRDC);
-            detailText = `<b>${curPM} PM</b> + <span style="color:#b32424;"><b>${curPV} PV</b></span> + <span style="color:#800000;"><b>${defRDC} RDC</b></span>`;
-          }
-          await targetActor.update({
-            "system.secondaires.pm.value": 0,
-            "system.secondaires.pv.value": newPV,
-            "system.secondaires.rdc.value": newRDC
-          });
-        }
-
+        const ded = await deductPMWithHealthFallback(targetActor, entry.costPM);
         directUpdated.push({ actorId: targetActor.id, actorName: targetActor.name, costPM: entry.costPM });
-        summaryLines.push(`<li><b>${foundry.utils.escapeHTML(targetActor.name)}</b> : ${detailText}</li>`);
+        summaryLines.push(`<li><b>${foundry.utils.escapeHTML(targetActor.name)}</b> : ${ded.summaryHtml}</li>`);
       } else if (activeGM && game.socket) {
         // Relais au MJ actif via socket
         socketToSpend.push({ actorId: targetActor.id, actorName: targetActor.name, costPM: entry.costPM });
         summaryLines.push(`<li><b>${foundry.utils.escapeHTML(targetActor.name)}</b> : <b>${entry.costPM} PM</b></li>`);
       } else {
         // Aucun MJ connecté : bouton de débit dans le chat pour le joueur propriétaire
-        manualFallback.push({ actorId: targetActor.id, actorName: targetActor.name, costPM: entry.costPM });
         summaryLines.push(
           `<li><b>${foundry.utils.escapeHTML(targetActor.name)}</b> : <b>${entry.costPM} PM</b>
-            <button type="button" class="lnl-ritual-pay-pm" data-actor-id="${targetActor.id}" data-cost-pm="${entry.costPM}" style="width:auto; display:inline-block; padding:1px 6px; font-size:11px; margin-left:4px;">
+            <button type="button" class="lnl-ritual-pay-pm" data-actor-id="${targetActor.id}" data-actor-uuid="${targetActor.uuid}" data-cost-pm="${entry.costPM}" style="width:auto; display:inline-block; padding:1px 6px; font-size:11px; margin-left:4px;">
               Débiter ${entry.costPM} PM
             </button>
           </li>`
@@ -3318,45 +3209,25 @@ async rollConsommable(itemId) {
     }
 
     const deficit = coutPM - currentPM;
-    const proceed = await new Promise((resolve) => {
-      new Dialog({
-        title: "⚠️ Épuisement Magique",
-        content: `
-          <div style="text-align: center; margin-bottom: 10px;">
-            <h3 style="color: #b32424; margin-bottom: 5px;">Dépassement de PM !</h3>
-            <p>Ce sortilège requiert <b>${coutPM} PM</b>, mais il ne reste que <b>${currentPM}</b>.</p>
-            <p>Le déficit de <b>${deficit} points</b> sera prélevé sur votre force vitale !</p>
-            <p style="margin-top: 10px;"><i>Êtes-vous sûr de sacrifier votre santé ?</i></p>
-          </div>
-        `,
-        buttons: {
-          yes: { icon: '<i class="fas fa-skull"></i>', label: "Sacrifier ma santé", callback: () => resolve(true) },
-          no: { icon: '<i class="fas fa-times"></i>', label: "Annuler le sort", callback: () => resolve(false) }
-        },
-        default: "no"
-      }, { width: 450 }).render(true);
+    const proceed = await foundry.applications.api.DialogV2.confirm({
+      window: { title: "⚠️ Épuisement Magique" },
+      position: { width: 450 },
+      rejectClose: false,
+      content: `
+        <div class="lnl-dialog-box" style="text-align: center;">
+          <h3 style="color: var(--lnl-danger); margin: 0 0 6px;">Dépassement de PM !</h3>
+          <p style="margin: 0 0 4px;">Ce sortilège requiert <b>${coutPM} PM</b>, mais il ne reste que <b>${currentPM}</b>.</p>
+          <p style="margin: 0 0 8px;">Le déficit de <b>${deficit} points</b> sera prélevé sur votre force vitale !</p>
+          <p style="margin: 0;"><i>Êtes-vous sûr de sacrifier votre santé ?</i></p>
+        </div>
+      `,
+      yes: { icon: "fas fa-skull", label: "Sacrifier ma santé" },
+      no: { icon: "fas fa-times", label: "Annuler le sort", default: true }
     });
 
     if (!proceed) return { continue: false, coutAffiche: "" };
 
-    let newPV = currentPV;
-    let newRDC = currentRDC;
-    let avertissementSante = "";
-
-    if (deficit <= currentPV) {
-      newPV -= deficit;
-      coutAffiche = `<b>${currentPM} PM</b> et <span style="color:#b32424; font-weight:bold;">${deficit} PV sacrifiés</span>`;
-      if (newPV === 0) avertissementSante = "<br><span style='color:#b32424;'>Le personnage tombe <b>HORS DE COMBAT</b> !</span>";
-    } else {
-      const deficitRDC = deficit - currentPV;
-      newPV = 0;
-      newRDC = Math.max(0, currentRDC - deficitRDC);
-      coutAffiche = `<b>${currentPM} PM</b>, <span style="color:#b32424; font-weight:bold;">${currentPV} PV</span> et <span style="color:#800000; font-weight:bold;">${deficitRDC} RDC sacrifiés</span>`;
-      if (newRDC > 0) avertissementSante = "<br><span style='color:#b32424;'>Le personnage tombe <b>INCONSCIENT</b> !</span>";
-      else avertissementSante = "<br><span style='color:#800000; font-weight:bold; text-transform:uppercase;'>État Critique : Aux portes de la mort !</span>";
-    }
-
-    await this.update({ "system.secondaires.pm.value": 0, "system.secondaires.pv.value": newPV, "system.secondaires.rdc.value": newRDC });
-    return { continue: true, coutAffiche: coutAffiche + avertissementSante };
+    const ded = await deductPMWithHealthFallback(this, coutPM);
+    return { continue: true, coutAffiche: ded.summaryHtml + ded.healthWarningHtml };
   }
 }

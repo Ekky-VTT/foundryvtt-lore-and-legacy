@@ -119,9 +119,6 @@ export class PeupleData extends foundry.abstract.TypeDataModel {
       // Rétrocompatibilité : liste plate d'UUIDs de Traits (si aucune culture n'est définie)
       traits: new ArrayField(new StringField()),
 
-      // Notes textuelles optionnelles
-      traitsRaciaux: new StringField({ initial: "" }),
-
       // Cultures liées à ce Peuple (Compagnon du Franc-Lancier)
       cultures: new ArrayField(new SchemaField({
         id: new StringField({ initial: "" }),
@@ -246,9 +243,7 @@ export class ArcanotechData extends EquipementBaseData {
       sousType: new StringField({ initial: "armeMelee" }), // 'armeMelee', 'armeTir', 'armeJet', ou 'artefact'
       degats: new StringField({ initial: "1D8" }), // Le champ qui combine les deux précédents, ex: "1D8+2"
       mains: new StringField({ initial: "1M" }),
-      portee: new foundry.data.fields.StringField({ initial: "20 / 40" }),
-      // Si c'est un artefact, on stocke la durabilité
-      durabilite: new NumberField({ initial: 10, min: 0, integer: true }),
+      portee: new StringField({ initial: "20 / 40" }),
       // POUR LES JETS DE DÉGÂTS ---
       fortune: new BooleanField({ initial: false }),
       adversite: new BooleanField({ initial: false }),
@@ -282,7 +277,6 @@ export class ComposantData extends EquipementBaseData {
     return {
       ...baseSchema,
       ddInstallation: new NumberField({ initial: 12, min: 0, integer: true }),
-      durabilite: new NumberField({ initial: 10, min: 0, integer: true }),
       effet: new StringField({ initial: "" }) // Pour noter textuellement le bonus, ex: "RAPIDITÉ + 2"
     };
   }

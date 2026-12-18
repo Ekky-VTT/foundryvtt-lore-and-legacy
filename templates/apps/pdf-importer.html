@@ -1,0 +1,145 @@
+<div class="pdfi-root">
+  <!-- EN-TÊTE -->
+  <header class="pdfi-header">
+    <div>
+      <h2 class="pdfi-title"><i class="fas fa-file-pdf"></i> Importateur PDF — Lore &amp; Legacy</h2>
+      <p class="pdfi-subtitle">
+        Importez automatiquement Peuples, Cultures, Capacités, Traits, Atouts, Sortilèges, Équipement et Véhicules depuis vos propres PDF officiels (traitement 100 % local dans votre navigateur).
+      </p>
+    </div>
+  </header>
+
+  <div class="pdfi-scroll">
+    <!-- ZONE DE DÉPÔT PDF -->
+    <section class="pdfi-section">
+      <div class="pdfi-dropzone {{#if state.busy}}is-busy{{/if}}">
+        <i class="fas fa-cloud-upload-alt pdfi-drop-icon"></i>
+        <div class="pdfi-drop-text">
+          {{#if state.fileName}}
+          <strong>{{state.fileName}}</strong>
+          <span>Glissez un autre PDF ici ou cliquez pour changer de fichier</span>
+          {{else}}
+          <strong>Glissez-déposez un PDF officiel Lore &amp; Legacy ici</strong>
+          <span>Livres pris en charge : <em>Règles &amp; Univers</em>, <em>Compagnon du Franc-Lancier</em>, <em>Écho Éthérique n° 5</em></span>
+          {{/if}}
+        </div>
+        <button type="button" class="pdfi-btn pdfi-browse-btn" {{#if state.busy}}disabled{{/if}}>
+          <i class="fas fa-folder-open"></i> Parcourir…
+        </button>
+        <input type="file" class="pdfi-file-input" accept=".pdf,application/pdf" style="display:none;" />
+      </div>
+
+      {{#if state.statusText}}
+      <div class="pdfi-progress-wrap">
+        <div class="pdfi-progress-bar">
+          <div class="pdfi-progress-fill" style="width: {{state.progressPct}}%;"></div>
+        </div>
+        <div class="pdfi-progress-label">{{state.statusText}}</div>
+      </div>
+      {{/if}}
+    </section>
+
+    <!-- LIVRE DÉTECTÉ & CATÉGORIES -->
+    {{#if hasBook}}
+    <section class="pdfi-section">
+      <div class="pdfi-book-banner {{#if isRecognized}}is-ok{{else}}is-err{{/if}}">
+        <i class="fas {{#if isRecognized}}fa-check-circle{{else}}fa-exclamation-triangle{{/if}}"></i>
+        <div>
+          <strong>{{state.bookDetection.title}}</strong>
+          {{#if isRecognized}}
+          <span>— {{state.categories.length}} catégorie(s) détectée(s)</span>
+          {{/if}}
+        </div>
+      </div>
+
+      {{#if isRecognized}}
+      <!-- OPTIONS DE DESTINATION & CONFLIT -->
+      <div class="pdfi-options-grid">
+        <div class="pdfi-option-card">
+          <h4>Destination des Compendiums</h4>
+          <label class="pdfi-radio">
+            <input type="radio" name="pdfi-target" value="world" {{#if isTargetWorld}}checked{{/if}} />
+            <span><b>Compendiums du Monde</b> <small>(Stockés dans le dossier « Lore & Legacy (Import PDF) » — survivent aux MAJ)</small></span>
+          </label>
+          {{#if hasSystemPacks}}
+          <label class="pdfi-radio">
+            <input type="radio" name="pdfi-target" value="system" {{#if isTargetSystem}}checked{{/if}} />
+            <span><b>Compendiums du Système</b> <small>(<code>lore-and-legacy.*</code> — écrasé lors d'une MAJ du système)</small></span>
+          </label>
+          {{/if}}
+        </div>
+
+        <div class="pdfi-option-card">
+          <h4>Éléments déjà existants</h4>
+          <label class="pdfi-radio">
+            <input type="radio" name="pdfi-conflict" value="missing" {{#if isModeMissing}}checked{{/if}} />
+            <span><b>Compléter uniquement les manquants</b> <small>(Non destructif — préserve vos fiches/icônes perso)</small></span>
+          </label>
+          <label class="pdfi-radio">
+            <input type="radio" name="pdfi-conflict" value="overwrite" {{#if isModeOverwrite}}checked{{/if}} />
+            <span><b>Mettre à jour les existants</b> <small>(Écrase les champs techniques des objets de même nom)</small></span>
+          </label>
+        </div>
+      </div>
+
+      <!-- LISTE DES CATÉGORIES EXTRACTIBLES -->
+      <div class="pdfi-cat-header">
+        <h4>Catégories à importer</h4>
+        <div class="pdfi-cat-actions">
+          <button type="button" class="pdfi-link-btn pdfi-select-all">Tout cocher</button>
+          <span>•</span>
+          <button type="button" class="pdfi-link-btn pdfi-select-none">Tout décocher</button>
+        </div>
+      </div>
+
+      <div class="pdfi-cat-list">
+        {{#each state.categories as |cat idx|}}
+        <label class="pdfi-cat-row {{#if cat.selected}}is-selected{{/if}}">
+          <input type="checkbox" class="pdfi-cat-check" data-index="{{idx}}" {{#if cat.selected}}checked{{/if}} />
+          <div class="pdfi-cat-body">
+            <div class="pdfi-cat-title">
+              <strong>{{cat.label}}</strong>
+              <span class="pdfi-count-badge">{{cat.items.length}}</span>
+              <span class="pdfi-type-tag">{{cat.type}}</span>
+            </div>
+            <div class="pdfi-cat-preview">{{cat.preview}}</div>
+          </div>
+        </label>
+        {{/each}}
+      </div>
+      {{/if}}
+    </section>
+    {{/if}}
+
+    <!-- RAPPORT D'IMPORTATION -->
+    {{#if state.report}}
+    <section class="pdfi-section pdfi-report">
+      <h4><i class="fas fa-clipboard-check"></i> Résultat de l'importation</h4>
+      <div class="pdfi-report-totals">
+        <span class="is-created"><b>{{state.report.created}}</b> créé(s)</span>
+        <span class="is-updated"><b>{{state.report.updated}}</b> mis à jour</span>
+        <span class="is-skipped"><b>{{state.report.skipped}}</b> ignoré(s)</span>
+      </div>
+      <ul class="pdfi-report-list">
+        {{#each state.report.details as |d|}}
+        <li>
+          <b>{{d.label}}</b> → <em>{{d.packTitle}}</em> :
+          +{{d.created}} créé(s), {{d.updated}} MAJ, {{d.skipped}} ignoré(s)
+          {{#if d.note}}<span class="pdfi-note">({{d.note}})</span>{{/if}}
+        </li>
+        {{/each}}
+      </ul>
+    </section>
+    {{/if}}
+  </div>
+
+  <!-- PIED DE PAGE -->
+  <footer class="pdfi-footer">
+    <button type="button" class="pdfi-btn pdfi-btn-secondary pdfi-reset-btn" {{#if state.busy}}disabled{{/if}}>
+      <i class="fas fa-redo"></i> Réinitialiser
+    </button>
+    <button type="button" class="pdfi-btn pdfi-btn-primary pdfi-import-btn" {{#unless canImport}}disabled{{/unless}}>
+      <i class="fas fa-download"></i> Importer {{selectedItemsTotal}} élément(s)
+    </button>
+  </footer>
+</div>

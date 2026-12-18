@@ -3,14 +3,8 @@
  * (Kéranes, Ekkaïms, Astarites, Logidroïdes) et les règles Logidroïdes.
  */
 
-export function normalizePeupleText(str) {
-  return String(str || "")
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[’']/g, "'")
-    .trim();
-}
+import { normalizeText } from "../helpers/text-utils.mjs";
+export const normalizePeupleText = normalizeText;
 
 export const PEUPLES_OPTIONNELS = {
   keranes: {
